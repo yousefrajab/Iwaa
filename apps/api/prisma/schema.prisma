@@ -1,0 +1,238 @@
+// إيواء — database schema.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+enum Role {
+  PLATFORM_ADMIN
+  ORG_ADMIN
+  DATA_ADMIN
+  CAMP_MANAGER
+  FIELD_AGENT
+}
+
+enum CampType {
+  TENT_CAMP
+  SCHOOL
+  SHELTER_CENTER
+}
+
+enum Verification {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ProjectStage {
+  DRAFT
+  APPROVAL
+  ASSIGNED
+  NOMINATION
+  REVIEW
+  DELIVERY
+  CLOSED
+}
+
+enum AidType {
+  FOOD
+  SHELTER
+  WATER
+  HYGIENE
+  BABY
+  CLOTHES
+  CASH
+}
+
+enum ProofMethod {
+  QR
+  SMS
+  SIGNATURE
+}
+
+/// A relief organization working on the platform; its data is separate from other organizations'.
+model Organization {
+  id        Int       @id @default(autoincrement())
+  name      String    @db.VarChar(120)
+  short     String    @db.VarChar(8)
+  color     String    @db.VarChar(9)
+  createdAt DateTime  @default(now())
+  camps     Camp[]
+  users     User[]
+  projects  Project[]
+}
+
+/// A governorate / area used to group camps (e.g. Deir al-Balah, Khan Younis).
+model Region {
+  id          Int    @id @default(autoincrement())
+  name        String @db.VarChar(80)
+  governorate String @db.VarChar(80)
+  camps       Camp[]
+}
+
+/// A displacement site: a tent camp, a school used as shelter or a shelter centre. `boundary` is GeoJSON.
+model Camp {
+  id          Int          @id @default(autoincrement())
+  name        String       @db.VarChar(120)
+  type        CampType
+  orgId       Int
+  regionId    Int
+  capacity    Int
+  areaSqm     Int
+  waterPoints Int
+  latrines    Int
+  latitude    Float
+  longitude   Float
+  boundary    Json
+  managerName String       @db.VarChar(80)
+  phone       String       @db.VarChar(20)
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  org         Organization @relation(fields: [orgId], references: [id])
+  region      Region       @relation(fields: [regionId], references: [id])
+  households  Household[]
+  users       User[]
+  quotas      ProjectQuota[]
+  deliveries  Delivery[]
+
+  @@index([orgId])
+}
+
+model User {
+  id           Int           @id @default(autoincrement())
+  name         String        @db.VarChar(80)
+  email        String        @unique @db.VarChar(160)
+  passwordHash String        @db.VarChar(200)
+  role         Role
+  orgId        Int?
+  campId       Int?
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  org          Organization? @relation(fields: [orgId], references: [id])
+  camp         Camp?         @relation(fields: [campId], references: [id])
+  deliveries   Delivery[]
+  audits       AuditLog[]
+}
+
+/// A displaced family. `latitude/longitude` is its tent or room inside the camp.
+model Household {
+  id             Int          @id @default(autoincrement())
+  code           String       @unique @db.VarChar(12)
+  campId         Int
+  headName       String       @db.VarChar(120)
+  headNationalId String       @unique @db.VarChar(9)
+  phone          String       @db.VarChar(20)
+  femaleHeaded   Boolean      @default(false)
+  noIncome       Boolean      @default(true)
+  origin         String       @db.VarChar(60)
+  displacedOn    DateTime
+  shelterUnit    String       @db.VarChar(40)
+  latitude       Float
+  longitude      Float
+  verification   Verification @default(VERIFIED)
+  vulnerability  Int          @default(0)
+  size           Int          @default(1)
+  lastAidAt      DateTime?
+  createdAt      DateTime     @default(now())
+  camp           Camp         @relation(fields: [campId], references: [id])
+  members        Person[]
+  deliveries     Delivery[]
+
+  @@index([campId, vulnerability])
+  @@index([headName])
+}
+
+model Person {
+  id          Int       @id @default(autoincrement())
+  householdId Int
+  name        String    @db.VarChar(120)
+  sex         String    @db.VarChar(1) // M / F
+  birthYear   Int
+  relation    String    @db.VarChar(30)
+  disability  String?   @db.VarChar(40)
+  chronic     String?   @db.VarChar(40)
+  pregnant    Boolean   @default(false)
+  orphan      Boolean   @default(false)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@index([householdId])
+}
+
+model Donor {
+  id       Int       @id @default(autoincrement())
+  name     String    @db.VarChar(120)
+  kind     String    @db.VarChar(30)
+  color    String    @db.VarChar(9)
+  funding  Int
+  projects Project[]
+}
+
+model Project {
+  id         Int            @id @default(autoincrement())
+  name       String         @db.VarChar(160)
+  orgId      Int
+  donorId    Int
+  aidType    AidType
+  stage      ProjectStage
+  target     Int
+  unit       String         @db.VarChar(20)
+  budget     Int
+  startsAt   DateTime
+  endsAt     DateTime
+  rules      Json
+  createdAt  DateTime       @default(now())
+  org        Organization   @relation(fields: [orgId], references: [id])
+  donor      Donor          @relation(fields: [donorId], references: [id])
+  quotas     ProjectQuota[]
+  deliveries Delivery[]
+}
+
+model ProjectQuota {
+  id        Int     @id @default(autoincrement())
+  projectId Int
+  campId    Int
+  quota     Int
+  nominated Int     @default(0)
+  accepted  Int     @default(0)
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  camp      Camp    @relation(fields: [campId], references: [id])
+
+  @@unique([projectId, campId])
+}
+
+/// One aid hand-over, with its proof. A household gets a project's aid once.
+model Delivery {
+  id          Int         @id @default(autoincrement())
+  projectId   Int
+  householdId Int
+  campId      Int
+  agentId     Int?
+  method      ProofMethod @default(QR)
+  deliveredAt DateTime    @default(now())
+  project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  household   Household   @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  camp        Camp        @relation(fields: [campId], references: [id])
+  agent       User?       @relation(fields: [agentId], references: [id])
+
+  @@unique([projectId, householdId])
+  @@index([deliveredAt])
+  @@index([campId, deliveredAt])
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  action    String   @db.VarChar(60)
+  entity    String   @db.VarChar(40)
+  entityId  Int?
+  data      Json?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([createdAt])
+}

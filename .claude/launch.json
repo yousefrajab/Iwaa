@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "iwaa-api", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:api"], "port": 4100 },
+    { "name": "iwaa-web", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:web"], "port": 5273 }
+  ]
+}
