@@ -18,7 +18,7 @@ async function shape(actor: SessionUser, input: z.infer<typeof userSchema>) {
   if (input.role === 'PLATFORM_ADMIN') return { orgId: null, campId: null };
   const orgId = actor.role === 'PLATFORM_ADMIN' ? input.orgId : actor.orgId;
   if (!orgId) throw new HttpError(422, 'اختر المؤسسة.');
-  if (input.role === 'CAMP_MANAGER' || input.role === 'FIELD_AGENT') {
+  if (input.role === 'CAMP_MANAGER' || input.role === 'FIELD_AGENT' || input.role === 'DATA_ADMIN') {
     const camp = input.campId ? await prisma.camp.findFirst({ where: { id: input.campId, orgId } }) : null;
     if (!camp) throw new HttpError(422, 'اختر مخيمًا تابعًا للمؤسسة.');
     return { orgId, campId: camp.id };

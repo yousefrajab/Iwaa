@@ -91,7 +91,7 @@ function UserDialog({ data, user, onClose, onSaved }: { data: Data; user: U | nu
     mutationFn: () => { const body = { ...f, orgId: f.orgId ? Number(f.orgId) : null, campId: f.campId ? Number(f.campId) : null, password: f.password || undefined }; return user ? patch(user.id, body) : post('/users', body); },
     onSuccess: onSaved,
   });
-  const needsCamp = f.role === 'CAMP_MANAGER' || f.role === 'FIELD_AGENT';
+  const needsCamp = f.role === 'CAMP_MANAGER' || f.role === 'FIELD_AGENT' || f.role === 'DATA_ADMIN';
   const camps = data.camps.filter((c) => String(c.orgId) === f.orgId);
   return (
     <div className="dialog-back" onClick={onClose}>

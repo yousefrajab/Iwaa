@@ -59,7 +59,8 @@ export function requireUser(req: Request, _res: Response, next: NextFunction) {
  */
 export function campScope(u: SessionUser): Prisma.CampWhereInput {
   if (u.role === 'PLATFORM_ADMIN') return {};
-  if (u.role === 'ORG_ADMIN' || u.role === 'DATA_ADMIN') return { orgId: u.orgId ?? -1 };
+  if (u.role === 'ORG_ADMIN') return { orgId: u.orgId ?? -1 };
+  // Data entry, camp managers and field agents each work in one camp.
   return { id: u.campId ?? -1 };
 }
 

@@ -1,133 +1,13 @@
-import { householdSchema, LEVEL_LABEL, levelOf, ORIGINS, RELATIONS, type HouseholdInput } from '@iwaa/shared';
+import { LEVEL_LABEL, levelOf } from '@iwaa/shared';
 import express, { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
 import type { Prisma } from '../generated/prisma/client.ts';
-import { allow, campScope, scopedCampIds, type SessionUser } from '../lib/auth.ts';
-import { HttpError } from '../lib/errors.ts';
-import { addSheet, newWorkbook, readTable, sendCsv, sendWorkbook, type Col } from '../services/excel.ts';
-import { saveHousehold } from '../services/households.ts';
+import { allow, campScope, scopedCampIds } from '../lib/auth.ts';
+import { addSheet, newWorkbook, sendCsv, sendWorkbook, type Col } from '../services/excel.ts';
 
-/** Excel import of households and every export (households, members, camps, deliveries). */
+/** Every export (households, members, camps, deliveries). Imports live in importer.ts. */
 export const transferRouter = Router();
-
-// One row per person. Household details are read from the head's row ("صلة القرابة" = رب الأسرة).
-const C = {
-  headId: 'رقم هوية رب الأسرة', name: 'الاسم الرباعي', relation: 'صلة القرابة', sex: 'الجنس', birthYear: 'سنة الميلاد',
-  phone: 'رقم الجوال', camp: 'المخيم', shelter: 'رقم الخيمة أو الغرفة', origin: 'السكن الأصلي', displacedOn: 'تاريخ النزوح',
-  noIncome: 'بلا دخل', disability: 'إعاقة', chronic: 'مرض مزمن', pregnant: 'حامل', orphan: 'يتيم',
-} as const;
-const HEADERS = Object.values(C);
-const yes = (v: string) => /^(نعم|yes|1|true|✓)$/i.test(v.trim());
-const sexOf = (v: string) => (/^(ذكر|م|m|male)$/i.test(v.trim()) ? 'M' : /^(أنثى|انثى|ث|f|female)$/i.test(v.trim()) ? 'F' : v);
-
-transferRouter.get('/import/template.xlsx', allow('households.import'), async (req, res) => {
-  const camps = await prisma.camp.findMany({ where: campScope(req.user!), select: { name: true }, orderBy: { name: 'asc' } });
-  const wb = newWorkbook();
-  const cols: Col[] = HEADERS.map((h) => ({ header: h, key: h, width: h === C.name ? 30 : 16 }));
-  const c0 = camps[0]?.name ?? 'مخيم السلام';
-  const ex = [
-    { [C.headId]: '412345678', [C.name]: 'محمد خالد سليم النجار', [C.relation]: 'رب الأسرة', [C.sex]: 'ذكر', [C.birthYear]: 1984, [C.phone]: '0599123456', [C.camp]: c0, [C.shelter]: 'خيمة أ-12', [C.origin]: 'شمال غزة', [C.displacedOn]: '2024-10-15', [C.noIncome]: 'نعم' },
-    { [C.headId]: '412345678', [C.name]: 'هدى سعيد عيسى النجار', [C.relation]: 'زوجة', [C.sex]: 'أنثى', [C.birthYear]: 1988, [C.pregnant]: 'نعم' },
-    { [C.headId]: '412345678', [C.name]: 'آدم محمد خالد النجار', [C.relation]: 'ابن', [C.sex]: 'ذكر', [C.birthYear]: 2021, [C.disability]: 'إعاقة حركية' },
-    { [C.headId]: '987654321', [C.name]: 'سعاد جمال فايز الحلو', [C.relation]: 'رب الأسرة', [C.sex]: 'أنثى', [C.birthYear]: 1975, [C.phone]: '0567654321', [C.camp]: c0, [C.shelter]: 'خيمة ب-40', [C.origin]: 'رفح', [C.displacedOn]: '2024-05-08', [C.noIncome]: 'نعم', [C.chronic]: 'سكري' },
-    { [C.headId]: '987654321', [C.name]: 'لين سعاد جمال الحلو', [C.relation]: 'ابنة', [C.sex]: 'أنثى', [C.birthYear]: 2015, [C.orphan]: 'نعم' },
-  ];
-  const ws = addSheet(wb, 'الأسر والأفراد', cols, ex);
-  // Drop-down lists so the file is filled the same way every time.
-  const lists = wb.addWorksheet('القوائم', { state: 'veryHidden' });
-  camps.forEach((c, i) => { lists.getCell(i + 1, 1).value = c.name; });
-  RELATIONS.forEach((r, i) => { lists.getCell(i + 1, 2).value = r; });
-  ORIGINS.forEach((o, i) => { lists.getCell(i + 1, 3).value = o; });
-  const col = (h: string) => HEADERS.indexOf(h as (typeof HEADERS)[number]) + 1;
-  for (let r = 2; r <= 3000; r++) {
-    ws.getCell(r, col(C.camp)).dataValidation = { type: 'list', allowBlank: true, formulae: [`القوائم!$A$1:$A$${Math.max(1, camps.length)}`] };
-    ws.getCell(r, col(C.relation)).dataValidation = { type: 'list', allowBlank: true, formulae: [`القوائم!$B$1:$B$${RELATIONS.length}`] };
-    ws.getCell(r, col(C.origin)).dataValidation = { type: 'list', allowBlank: true, formulae: [`القوائم!$C$1:$C$${ORIGINS.length}`] };
-    ws.getCell(r, col(C.sex)).dataValidation = { type: 'list', allowBlank: true, formulae: ['"ذكر,أنثى"'] };
-    for (const h of [C.noIncome, C.pregnant, C.orphan]) ws.getCell(r, col(h)).dataValidation = { type: 'list', allowBlank: true, formulae: ['"نعم,لا"'] };
-  }
-  const help = addSheet(wb, 'التعليمات', [{ header: 'كيف تعبّئ الملف', key: 't', width: 110 }], [
-    { t: 'صف واحد لكل فرد. اكتب رقم هوية رب الأسرة نفسه في كل صفوف أفراد الأسرة الواحدة.' },
-    { t: 'بيانات الأسرة (الجوال، المخيم، الخيمة، السكن الأصلي، تاريخ النزوح، بلا دخل) تُقرأ من صف رب الأسرة فقط.' },
-    { t: 'الجنس: ذكر أو أنثى. الأعمدة نعم/لا: حامل، يتيم، بلا دخل. الإعاقة والمرض المزمن: اكتب النوع أو اتركه فارغًا.' },
-    { t: 'تاريخ النزوح بصيغة 2024-10-15. رقم الجوال بصيغة 0599123456. رقم الهوية 9 أرقام.' },
-    { t: 'احذف صفوف المثال قبل الرفع. يُفحص الملف أولًا وتظهر الأخطاء قبل حفظ أي شيء.' },
-  ]);
-  help.getColumn(1).alignment = { wrapText: true, horizontal: 'right' };
-  await sendWorkbook(res, wb, 'قالب-استيراد-الأسر.xlsx');
-});
-
-type Checked = { headId: string; rows: number[]; headName: string; members: number; camp: string; status: 'new' | 'exists' | 'invalid'; errors: string[]; input?: HouseholdInput; existingId?: number };
-
-async function check(user: SessionUser, body: unknown) {
-  const { fileName, data } = z.object({ fileName: z.string().max(200), data: z.string().max(20_000_000) }).parse(body);
-  if (!/\.(xlsx|csv)$/i.test(fileName)) throw new HttpError(422, 'ارفع ملفًا بصيغة xlsx أو csv.');
-  const table = await readTable(Buffer.from(data, 'base64'), fileName);
-  const missing = [C.headId, C.name, C.relation, C.sex, C.birthYear].filter((h) => !table.headers.includes(h));
-  if (missing.length) throw new HttpError(422, `الأعمدة التالية غير موجودة في الملف: ${missing.join('، ')}. نزّل القالب واستخدم عناوينه نفسها.`);
-  if (table.rows.length > 20000) throw new HttpError(422, 'الملف أكبر من 20,000 صف. قسّمه على أكثر من ملف.');
-  const camps = await prisma.camp.findMany({ where: campScope(user), select: { id: true, name: true } });
-  const groups = new Map<string, typeof table.rows>();
-  for (const r of table.rows) { const k = r.values[C.headId] ?? ''; groups.set(k, [...(groups.get(k) ?? []), r]); }
-  const existing = new Map((await prisma.household.findMany({ where: { headNationalId: { in: [...groups.keys()] } }, select: { id: true, headNationalId: true, campId: true } })).map((h) => [h.headNationalId, h]));
-  const scoped = new Set(camps.map((c) => c.id));
-  const out: Checked[] = [];
-  for (const [headId, rows] of groups) {
-    const head = rows.find((r) => r.values[C.relation] === 'رب الأسرة');
-    const errors: string[] = [];
-    if (!/^\d{9}$/.test(headId)) errors.push(`الصف ${rows[0]!.row}: رقم هوية رب الأسرة «${headId || 'فارغ'}» يجب أن يكون 9 أرقام.`);
-    if (!head) errors.push(`الصفوف ${rows.map((r) => r.row).join('، ')}: لا يوجد صف «رب الأسرة» لهذه الأسرة.`);
-    const hv = head?.values ?? {};
-    const camp = camps.find((c) => c.name === hv[C.camp]?.trim());
-    if (head && !camp) errors.push(`الصف ${head.row}: المخيم «${hv[C.camp] || 'فارغ'}» غير موجود أو خارج نطاقك.`);
-    const input: HouseholdInput = {
-      campId: camp?.id ?? 0, headName: hv[C.name] ?? '', headNationalId: headId, phone: (hv[C.phone] ?? '').replace(/\D/g, '').replace(/^5/, '05'),
-      femaleHeaded: sexOf(hv[C.sex] ?? '') === 'F', noIncome: hv[C.noIncome] ? yes(hv[C.noIncome]) : true, origin: hv[C.origin] ?? '',
-      displacedOn: hv[C.displacedOn] ?? '', shelterUnit: hv[C.shelter] ?? '',
-      members: rows.map((r) => ({ name: r.values[C.name] ?? '', sex: sexOf(r.values[C.sex] ?? '') as 'M', birthYear: Number(r.values[C.birthYear]), relation: r.values[C.relation] ?? '', disability: r.values[C.disability] || null, chronic: r.values[C.chronic] || null, pregnant: yes(r.values[C.pregnant] ?? ''), orphan: yes(r.values[C.orphan] ?? '') })),
-    };
-    if (head && camp) {
-      const v = householdSchema.safeParse(input);
-      if (!v.success) for (const i of v.error.issues.slice(0, 4)) {
-        const row = i.path[0] === 'members' ? rows[Number(i.path[1])]?.row : head.row;
-        errors.push(`الصف ${row}: ${i.message}`);
-      }
-    }
-    const ex = existing.get(headId);
-    if (ex && !scoped.has(ex.campId)) errors.push(`رقم الهوية ${headId} مسجّل في مخيم خارج نطاقك.`);
-    out.push({ headId, rows: rows.map((r) => r.row), headName: hv[C.name] ?? rows[0]!.values[C.name] ?? '', members: rows.length, camp: camp?.name ?? hv[C.camp] ?? '', status: errors.length ? 'invalid' : ex ? 'exists' : 'new', errors, input, existingId: ex?.id });
-  }
-  return { fileName, rows: table.rows.length, households: out };
-}
-
-const big = express.json({ limit: '30mb' });
-
-transferRouter.post('/import/preview', big, allow('households.import'), async (req, res) => {
-  const r = await check(req.user!, req.body);
-  res.json({
-    fileName: r.fileName, rows: r.rows,
-    summary: { total: r.households.length, new: r.households.filter((h) => h.status === 'new').length, exists: r.households.filter((h) => h.status === 'exists').length, invalid: r.households.filter((h) => h.status === 'invalid').length, people: r.households.filter((h) => h.status !== 'invalid').reduce((a, h) => a + h.members, 0) },
-    households: r.households.slice(0, 500).map(({ input: _i, existingId: _e, ...h }) => h),
-  });
-});
-
-transferRouter.post('/import/commit', big, allow('households.import'), async (req, res) => {
-  const { mode } = z.object({ mode: z.enum(['skip', 'update']).default('skip') }).parse(req.body);
-  const r = await check(req.user!, req.body);
-  let created = 0, updated = 0, skipped = 0;
-  const failed: string[] = [];
-  for (const h of r.households) {
-    if (h.status === 'invalid' || !h.input) { skipped++; continue; }
-    if (h.status === 'exists' && mode === 'skip') { skipped++; continue; }
-    try {
-      await saveHousehold(req.user!, h.input, h.status === 'exists' ? h.existingId : undefined, 'import');
-      if (h.status === 'exists') updated++; else created++;
-    } catch (e) { failed.push(`${h.headName} (${h.headId}): ${(e as Error).message}`); }
-  }
-  await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'import.households', entity: 'file', data: { fileName: r.fileName, created, updated, skipped, failed: failed.length } } });
-  res.json({ created, updated, skipped, failed });
-});
 
 // ───────── Exports ─────────
 

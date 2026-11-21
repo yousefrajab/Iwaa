@@ -13,7 +13,7 @@ type CampDetail = {
   camp: Camp & { phone: string };
   pyramid: { band: string; sex: string; count: number }[];
   needs: { disability: number; chronic: number; pregnant: number; orphan: number; infants: number };
-  top: { id: number; code: string; headName: string; size: number; vulnerability: number; lastAidAt: string | null; shelterUnit: string; femaleHeaded: boolean }[];
+  top: { id: number; code: string; headName: string; size: number; vulnerability: number; lastAidAt: string | null; shelterUnit: string | null; femaleHeaded: boolean }[];
   points: [number, number, number, number, string, string, number][];
   projects: { id: number; name: string; stage: ProjectStage; quota: number; nominated: number; accepted: number; delivered: number; unit: string }[];
 };
@@ -82,7 +82,7 @@ export function CampPage() {
       <div className="grid g-21">
         <Card title="الأسر الأعلى هشاشة" hint="مرتّبة حسب المؤشر" Icon={CircleAlert} tone="rose" flush>
           <div className="scroll"><table><thead><tr><th>رب الأسرة</th><th>السكن</th><th>الأفراد</th><th>الهشاشة</th><th>آخر مساعدة</th></tr></thead><tbody>
-            {top.map((h) => <tr key={h.id} className="click" onClick={() => nav(`/households/${h.id}`)}><td><div className="who"><b>{h.headName}</b>{h.femaleHeaded && <Pill tone="violet">تعيلها امرأة</Pill>}</div><small className="mono muted">{h.code}</small></td><td>{h.shelterUnit}</td><td><b>{h.size}</b></td><td><LevelPill score={h.vulnerability} /></td><td><span className={!h.lastAidAt || Date.now() - new Date(h.lastAidAt).getTime() > 30 * 86400000 ? 'pill rose' : 'muted'}>{ago(h.lastAidAt)}</span></td></tr>)}
+            {top.map((h) => <tr key={h.id} className="click" onClick={() => nav(`/households/${h.id}`)}><td><div className="who"><b>{h.headName}</b>{h.femaleHeaded && <Pill tone="violet">تعيلها امرأة</Pill>}</div><small className="mono muted">{h.code}</small></td><td>{h.shelterUnit ?? '—'}</td><td><b>{h.size}</b></td><td><LevelPill score={h.vulnerability} /></td><td><span className={!h.lastAidAt || Date.now() - new Date(h.lastAidAt).getTime() > 30 * 86400000 ? 'pill rose' : 'muted'}>{ago(h.lastAidAt)}</span></td></tr>)}
           </tbody></table></div>
         </Card>
         <Card title="مشاريع في هذا الموقع" Icon={FolderKanban} tone="sky">

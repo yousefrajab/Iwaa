@@ -1,7 +1,8 @@
 import { can, ROLE_LABEL } from '@iwaa/shared';
-import { BarChart3, Building2, Database, FolderKanban, LayoutDashboard, LogOut, Map, Menu, Moon, Search, ShieldCheck, Sun, Tent, Truck, UserPlus, Users, X, type LucideIcon } from 'lucide-react';
+import { BarChart3, Building2, ClipboardList, IdCard, MessageCircle, Database, FolderKanban, LayoutDashboard, LogOut, Map, Menu, Moon, Search, ShieldCheck, Sun, Tent, Truck, UserPlus, Users, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
+import { BellMenu, ChatButton, InstallBanner, InstallButton, Toasts } from '../components/live-ui';
 import { Avatar } from '../components/ui';
 import { useLiveConnected, useLiveDeliveries, useLiveEvents } from '../lib/live';
 import { useSession } from '../lib/session';
@@ -16,24 +17,34 @@ export function AppLayout() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const live = useLiveConnected();
   const feed = useLiveDeliveries();
-  useLiveEvents(!!user);
+  useLiveEvents(user?.id ?? null);
 
   if (loading) return <div className="empty" style={{ paddingTop: 120 }}>جارٍ التحميل…</div>;
   if (!user) return <Navigate to={signedOut ? '/login' : `/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
 
   const field = user.role === 'FIELD_AGENT';
   const campStaff = user.role === 'CAMP_MANAGER' || field;
+  const chat: Item = { to: '/messages', label: 'المحادثات بين الأقسام', Icon: MessageCircle };
   const distribute: Item = { to: '/distribute', label: 'التسليم الميداني', Icon: Truck };
-  const groups: { title?: string; items: Item[] }[] = [
+  const registry: Item = { to: '/registry', label: user.role === 'DATA_ADMIN' ? 'سجل مخيمي' : 'سجل المخيمات والكشوف', Icon: ClipboardList };
+  const groups: { title?: string; items: Item[] }[] = user.role === 'DATA_ADMIN' ? [
+    // Data entry works on one camp: its registry first, then registering and importing.
+    { items: [registry, { to: '/households/new', label: 'تسجيل أسرة', Icon: UserPlus }, { to: '/households', label: 'بحث في الأسر', Icon: Users, end: true }] },
+    { title: 'البيانات', items: [{ to: '/civil', label: 'السجل المدني', Icon: IdCard }, { to: '/data', label: 'الاستيراد والتصدير', Icon: Database }, { to: '/reports', label: 'التقارير', Icon: BarChart3 }, { to: '/map', label: 'الخريطة', Icon: Map }] },
+    { title: 'التواصل', items: [chat] },
+  ] : [
     { items: [{ to: '/map', label: 'الخريطة الحيّة', Icon: Map }, field ? distribute : campStaff ? { to: `/camps/${user.camp?.id}`, label: 'مخيمي', Icon: Tent } : { to: '/dashboard', label: 'لوحة التحكم', Icon: LayoutDashboard }] },
     { title: 'الميدان', items: [...(campStaff ? [] : [{ to: '/camps', label: 'المخيمات والإيواء', Icon: Tent }]), { to: '/households', label: 'الأسر والأفراد', Icon: Users, end: true }] },
     { title: 'الإغاثة', items: [{ to: '/projects', label: 'المشاريع', Icon: FolderKanban }, ...(field || !can(user.role, 'deliveries.record') ? [] : [distribute])] },
     { title: 'البيانات والتقارير', items: [
+      ...(can(user.role, 'data.export') ? [registry] : []),
       ...(can(user.role, 'households.write') ? [{ to: '/households/new', label: 'تسجيل أسرة', Icon: UserPlus }] : []),
+      ...(can(user.role, 'civil.view') ? [{ to: '/civil', label: 'السجل المدني', Icon: IdCard }] : []),
       ...(can(user.role, 'data.export') ? [{ to: '/data', label: 'مركز البيانات', Icon: Database }] : []),
       ...(can(user.role, 'reports.view') ? [{ to: '/reports', label: 'التقارير والإحصاءات', Icon: BarChart3 }] : []),
       ...(can(user.role, 'users.manage') ? [{ to: '/users', label: 'المستخدمون والصلاحيات', Icon: ShieldCheck }] : []),
     ] },
+    { title: 'التواصل', items: [chat] },
   ];
   const wsName = user.role === 'PLATFORM_ADMIN' ? 'كل المؤسسات' : user.org?.name ?? '';
   const wsSub = user.camp ? user.camp.name : user.role === 'PLATFORM_ADMIN' ? 'نطاق المنصة كاملًا' : 'كل مخيمات المؤسسة';
@@ -77,6 +88,9 @@ export function AppLayout() {
             <Search size={18} /><input name="q" placeholder="ابحث باسم رب الأسرة، رقم الهوية، أو رمز الأسرة IW-…" autoComplete="off" />
           </form>
           <div style={{ flex: 1 }} />
+          <span className="hide-sm"><InstallButton compact /></span>
+          <ChatButton />
+          <BellMenu />
           <button className="ib" onClick={toggleTheme} aria-label="تبديل الوضع الليلي">{dark ? <Sun size={19} /> : <Moon size={19} />}</button>
           <div className="me">
             <Avatar name={user.name} small={false} />
@@ -86,6 +100,8 @@ export function AppLayout() {
         </header>
         <main className="view"><Outlet /></main>
       </div>
+      <Toasts />
+      <InstallBanner />
     </div>
   );
 }

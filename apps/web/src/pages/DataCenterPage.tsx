@@ -1,6 +1,6 @@
 import { can } from '@iwaa/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { CircleAlert, CircleCheck, Database, Download, FileSpreadsheet, FileText, FileUp, RefreshCw, Tent, Truck, Upload, Users } from 'lucide-react';
+import { CircleAlert, CircleCheck, Database, Download, FileSpreadsheet, FileText, FileUp, History, RefreshCw, Tent, Truck, Upload, Users } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { Card, Glass, GlassKpi, Hero, Ico, Pill, type Tone } from '../components/ui';
@@ -9,7 +9,8 @@ import { download, fileToBase64 } from '../lib/download';
 import { useSession } from '../lib/session';
 
 type Preview = { fileName: string; rows: number; summary: { total: number; new: number; exists: number; invalid: number; people: number }; households: { headId: string; rows: number[]; headName: string; members: number; camp: string; status: 'new' | 'exists' | 'invalid'; errors: string[] }[] };
-type Result = { created: number; updated: number; skipped: number; failed: string[] };
+type Result = { created: number; updated: number; skipped: number; incomplete: number; failed: string[] };
+type Batch = { id: number; at: string; fileName: string; layout: string; households: number; created: number; updated: number; skipped: number; failed: string[]; by: string };
 const STATUS: Record<Preview['households'][number]['status'], [string, Tone]> = { new: ['جديدة', 'pri'], exists: ['مسجّلة سابقًا', 'amber'], invalid: ['فيها أخطاء', 'rose'] };
 
 /** Import households from Excel (check first, then save) and download every list the user may see. */
@@ -26,7 +27,8 @@ export function DataCenterPage() {
   const [dlError, setDlError] = useState<string | null>(null);
 
   const preview = useMutation({ mutationFn: async (f: File) => post<Preview>('/data/import/preview', { fileName: f.name, data: await fileToBase64(f) }) });
-  const commit = useMutation({ mutationFn: async () => post<Result>('/data/import/commit', { fileName: file!.name, data: await fileToBase64(file!), mode }) });
+  const history = useQuery({ queryKey: ['import-history'], queryFn: () => get<{ batches: Batch[] }>('/data/import/history'), enabled: canImport });
+  const commit = useMutation({ mutationFn: async () => post<Result>('/data/import/commit', { fileName: file!.name, data: await fileToBase64(file!), mode }), onSuccess: () => history.refetch() });
   const pick = (f: File | undefined) => { if (!f) return; setFile(f); commit.reset(); preview.mutate(f); };
   const dl = async (key: string, path: string) => { setBusy(key); setDlError(null); try { await download(path); } catch (e) { setDlError((e as Error).message); } finally { setBusy(null); } };
 
@@ -47,11 +49,14 @@ export function DataCenterPage() {
 
       {canImport && (
         <Card title="استيراد الأسر من Excel" hint="صف لكل فرد. نزّل القالب، عبّئه، ثم ارفعه هنا. لا يُحفظ شيء قبل أن تراجع النتيجة وتؤكد." Icon={Upload} tone="violet"
-          right={<button className="btn" onClick={() => dl('tpl', '/data/import/template.xlsx')} disabled={busy === 'tpl'}><Download size={15} />{busy === 'tpl' ? 'جارٍ…' : 'تنزيل القالب'}</button>}>
+          right={<div className="chips" style={{ gap: 6 }}>
+            <button className="btn pri" onClick={() => dl('tplf', '/data/import/template.xlsx?layout=families')} disabled={!!busy} title="صف واحد لكل أسرة: رب الأسرة والزوج/ة والأفراد جنبًا إلى جنب"><Download size={15} />{busy === 'tplf' ? 'جارٍ…' : 'القالب السريع (أسرة في كل صف)'}</button>
+            <button className="btn" onClick={() => dl('tplp', '/data/import/template.xlsx?layout=people')} disabled={!!busy} title="صف لكل فرد، مع الإعاقات والأمراض"><Download size={15} />{busy === 'tplp' ? 'جارٍ…' : 'القالب المفصّل (فرد في كل صف)'}</button>
+          </div>}>
           <div className={`dropzone${over ? ' over' : ''}`} onClick={() => input.current?.click()} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files[0]); }} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && input.current?.click()}>
             <Ico Icon={FileSpreadsheet} tone="violet" size={26} />
             <b>{file ? file.name : 'اسحب ملف Excel هنا أو اضغط لاختياره'}</b>
-            <span className="muted" style={{ fontSize: 12.5 }}>xlsx أو csv · يُفحص كل صف: رقم الهوية، المخيم، الأعمار، التكرار</span>
+            <span className="muted" style={{ fontSize: 12.5 }}>xlsx أو csv بأحد القالبين · يتعرف النظام على القالب تلقائيًا ويفحص كل صف: رقم الهوية، المخيم، الأعمار، التكرار</span>
             <input ref={input} type="file" accept=".xlsx,.csv" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
           </div>
           {preview.isPending && <div className="empty"><RefreshCw size={18} style={{ animation: 'spin 1s linear infinite', verticalAlign: -3 }} /> جارٍ فحص الملف…</div>}
@@ -87,9 +92,23 @@ export function DataCenterPage() {
           {commit.data && (
             <Alert tone="pri">
               <b>اكتمل الاستيراد:</b> أُضيفت {N(commit.data.created)} أسرة، وحُدّثت {N(commit.data.updated)}، وتُجووزت {N(commit.data.skipped)}.
+              {commit.data.incomplete > 0 && <div style={{ color: 'var(--amber)', marginTop: 6 }}>{N(commit.data.incomplete)} منها بياناتها ناقصة. <Link className="link" to="/registry?list=incomplete">افتح كشف «بيانات ناقصة» لاستكمالها ←</Link></div>}
               {commit.data.failed.length > 0 && <div style={{ color: 'var(--rose)', marginTop: 6 }}>تعذّر حفظ {commit.data.failed.length}: {commit.data.failed.slice(0, 5).join(' · ')}</div>}
               <div style={{ marginTop: 8 }}><Link className="link" to="/households?verification=PENDING">راجع الأسر الجديدة (بانتظار التحقق) ←</Link></div>
             </Alert>
+          )}
+        </Card>
+      )}
+
+      {canImport && (
+        <Card title="سجل الاستيراد" hint="كل ملف رُفع ونتيجته" Icon={History} tone="sky" flush>
+          {!history.data?.batches.length ? <div className="empty">لا توجد ملفات مستوردة بعد.</div> : (
+            <div className="scroll"><table><thead><tr><th>الملف</th><th>القالب</th><th>الأسر في الملف</th><th>أُضيفت</th><th>حُدّثت</th><th>تُجووزت</th><th>تعذّرت</th><th>بواسطة</th><th>التاريخ</th></tr></thead><tbody>
+              {history.data.batches.map((b) => (
+                <tr key={b.id}><td><b>{b.fileName}</b></td><td><Pill tone={b.layout === 'families' ? 'pri' : 'sky'}>{b.layout === 'families' ? 'سريع' : 'مفصّل'}</Pill></td><td>{N(b.households)}</td><td style={{ color: 'var(--pri)' }}><b>{N(b.created)}</b></td><td>{N(b.updated)}</td><td>{N(b.skipped)}</td>
+                  <td>{b.failed.length ? <span title={b.failed.join('\n')} style={{ color: 'var(--rose)' }}>{b.failed.length}</span> : '0'}</td><td>{b.by}</td><td className="muted num">{new Date(b.at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>
+              ))}
+            </tbody></table></div>
           )}
         </Card>
       )}

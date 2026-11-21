@@ -7,7 +7,7 @@ import { useSession } from '../lib/session';
 const DEMO = [
   { label: 'أدمن المنصة', email: 'admin@iwaa.test' },
   { label: 'مدير مؤسسة', email: 'org@iwaa.test' },
-  { label: 'إداري بيانات', email: 'data@iwaa.test' },
+  { label: 'مدخل بيانات', email: 'data@iwaa.test' },
   { label: 'مدير مخيم', email: 'camp@iwaa.test' },
   { label: 'مندوب ميداني', email: 'field@iwaa.test' },
 ];
@@ -21,7 +21,7 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Once signed in (now or already), go straight to the page asked for, or this role's home.
-  if (user) return <Navigate to={params.get('next') ?? '/map'} replace />;
+  if (user) return <Navigate to={params.get('next') ?? (user.role === 'DATA_ADMIN' ? '/registry' : '/map')} replace />;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

@@ -99,6 +99,7 @@ model Camp {
   users       User[]
   quotas      ProjectQuota[]
   deliveries  Delivery[]
+  residences  Residence[]
 
   @@index([orgId])
 }
@@ -117,6 +118,13 @@ model User {
   camp         Camp?         @relation(fields: [campId], references: [id])
   deliveries   Delivery[]
   audits       AuditLog[]
+  registered   Household[]   @relation("HouseholdCreatedBy")
+  residences   Residence[]   @relation("ResidenceBy")
+  imports      ImportBatch[]
+  notifications Notification[]
+  pushSubscriptions PushSubscription[]
+  conversations ConversationMember[]
+  messages     Message[]
 }
 
 /// A displaced family. `latitude/longitude` is its tent or room inside the camp.
@@ -127,23 +135,32 @@ model Household {
   headName       String       @db.VarChar(120)
   headNationalId String       @unique @db.VarChar(9)
   phone          String       @db.VarChar(20)
+  altPhone       String?      @db.VarChar(20)
   femaleHeaded   Boolean      @default(false)
   noIncome       Boolean      @default(true)
   origin         String       @db.VarChar(60)
-  displacedOn    DateTime
-  shelterUnit    String       @db.VarChar(40)
+  displacedOn    DateTime?
+  shelterUnit    String?      @db.VarChar(40)
   latitude       Float
   longitude      Float
   verification   Verification @default(VERIFIED)
   vulnerability  Int          @default(0)
   size           Int          @default(1)
   lastAidAt      DateTime?
+  /// What the record still lacks (see missingFields in @iwaa/shared); empty = complete.
+  missing        Json?
+  incomplete     Boolean      @default(false)
+  createdById    Int?
   createdAt      DateTime     @default(now())
   camp           Camp         @relation(fields: [campId], references: [id])
+  createdBy      User?        @relation("HouseholdCreatedBy", fields: [createdById], references: [id])
   members        Person[]
   deliveries     Delivery[]
+  residences     Residence[]
+  nominations    Nomination[]
 
   @@index([campId, vulnerability])
+  @@index([campId, incomplete])
   @@index([headName])
 }
 
@@ -153,14 +170,139 @@ model Person {
   name        String    @db.VarChar(120)
   sex         String    @db.VarChar(1) // M / F
   birthYear   Int
+  birthDate   DateTime? @db.Date
+  lifeStatus  String    @default("حي") @db.VarChar(20)
+  joinedOn    DateTime  @default(now())
   relation    String    @db.VarChar(30)
-  disability  String?   @db.VarChar(40)
-  chronic     String?   @db.VarChar(40)
+  nationalId  String?   @db.VarChar(9)
+  maritalStatus String? @db.VarChar(20)
+  injury      String?   @db.VarChar(200)
+  disability  String?   @db.VarChar(200)
+  chronic     String?   @db.VarChar(200)
   pregnant    Boolean   @default(false)
   orphan      Boolean   @default(false)
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@index([householdId])
+}
+
+/// Where a household has lived on the platform: one row per stay in a camp (`until` empty = now).
+model Residence {
+  id          Int       @id @default(autoincrement())
+  householdId Int
+  campId      Int
+  since       DateTime  @default(now())
+  until       DateTime?
+  byId        Int?
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  camp        Camp      @relation(fields: [campId], references: [id])
+  by          User?     @relation("ResidenceBy", fields: [byId], references: [id])
+
+  @@index([householdId])
+}
+
+/// One uploaded import file and what became of it.
+model ImportBatch {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  campId    Int?
+  fileName  String   @db.VarChar(200)
+  format    String   @db.VarChar(20) // people | families
+  households Int     @default(0)
+  created   Int      @default(0)
+  updated   Int      @default(0)
+  skipped   Int      @default(0)
+  failed    Json?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+/// Something a user should know about; shown in the bell, popped up live, and pushed to their devices.
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  kind      String    @db.VarChar(30) // household | import | message | delivery | system
+  title     String    @db.VarChar(160)
+  body      String    @db.VarChar(400)
+  link      String?   @db.VarChar(200)
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+/// A browser/device that agreed to receive push notifications.
+model PushSubscription {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  endpoint  String   @unique @db.VarChar(500)
+  p256dh    String   @db.VarChar(200)
+  auth      String   @db.VarChar(100)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// A chat: a department channel (organization, camp, platform) or a direct conversation of two people.
+model Conversation {
+  id        Int                  @id @default(autoincrement())
+  kind      String               @db.VarChar(20) // platform | org | camp | direct
+  title     String?              @db.VarChar(120)
+  orgId     Int?
+  campId    Int?
+  key       String               @unique @db.VarChar(60)
+  createdAt DateTime             @default(now())
+  members   ConversationMember[]
+  messages  Message[]
+}
+
+model ConversationMember {
+  conversationId Int
+  userId         Int
+  lastReadAt     DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             Int          @id @default(autoincrement())
+  conversationId Int
+  senderId       Int
+  body           String       @db.Text
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+/// Our own civil registry: one row per person ever recorded, with links to parents and spouse, so that
+/// typing a head of family's ID fills their details and proposes the whole family.
+model Citizen {
+  nationalId    String    @id @db.VarChar(9)
+  firstName     String    @db.VarChar(40)
+  fatherName    String    @db.VarChar(40)
+  grandfatherName String  @db.VarChar(40)
+  familyName    String    @db.VarChar(60)
+  sex           String    @db.VarChar(1)
+  birthDate     DateTime? @db.Date
+  maritalStatus String?   @db.VarChar(20)
+  lifeStatus    String    @default("حي") @db.VarChar(20)
+  fatherId      String?   @db.VarChar(9)
+  motherId      String?   @db.VarChar(9)
+  spouseId      String?   @db.VarChar(9)
+  birthPlace    String?   @db.VarChar(60)
+  source        String    @default("registry") @db.VarChar(20) // registry | field
+  updatedAt     DateTime  @updatedAt
+
+  @@index([fatherId])
+  @@index([motherId])
+  @@index([familyName, firstName])
 }
 
 model Donor {
@@ -185,7 +327,10 @@ model Project {
   startsAt   DateTime
   endsAt     DateTime
   rules      Json
+  /// Structured eligibility (see criteriaSchema in @iwaa/shared); empty = defaults for the aid type.
+  criteria   Json?
   createdAt  DateTime       @default(now())
+  nominations Nomination[]
   org        Organization   @relation(fields: [orgId], references: [id])
   donor      Donor          @relation(fields: [donorId], references: [id])
   quotas     ProjectQuota[]
@@ -206,6 +351,32 @@ model ProjectQuota {
 }
 
 /// One aid hand-over, with its proof. A household gets a project's aid once.
+/// A household on a project's beneficiary list: nominated by the rules, then approved (or excluded) on
+/// review, given an appointment, told about it, and finally marked delivered.
+model Nomination {
+  id          Int       @id @default(autoincrement())
+  projectId   Int
+  householdId Int
+  campId      Int
+  rank        Int
+  score       Int
+  status      String    @default("NOMINATED") @db.VarChar(12) // NOMINATED | APPROVED | EXCLUDED | DELIVERED
+  /// Why the household qualified (needs met, score, days without aid).
+  reasons     Json?
+  manual      Boolean   @default(false)
+  note        String?   @db.VarChar(300)
+  slotAt      DateTime?
+  notifiedAt  DateTime?
+  byId        Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, householdId])
+  @@index([projectId, campId, status])
+}
+
 model Delivery {
   id          Int         @id @default(autoincrement())
   projectId   Int
@@ -213,6 +384,8 @@ model Delivery {
   campId      Int
   agentId     Int?
   method      ProofMethod @default(QR)
+  /// Set when the hand-over was recorded offline on a phone and synced later.
+  clientId    String?     @db.VarChar(40)
   deliveredAt DateTime    @default(now())
   project     Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
   household   Household   @relation(fields: [householdId], references: [id], onDelete: Cascade)
@@ -222,6 +395,7 @@ model Delivery {
   @@unique([projectId, householdId])
   @@index([deliveredAt])
   @@index([campId, deliveredAt])
+  @@index([clientId])
 }
 
 model AuditLog {

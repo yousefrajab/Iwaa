@@ -1,0 +1,27 @@
+{
+  "name": "إيواء — منصة إدارة الإيواء والإغاثة",
+  "short_name": "إيواء",
+  "description": "إدارة مخيمات الإيواء والأسر النازحة والمشاريع الإغاثية، مع خرائط حيّة وإشعارات فورية ومحادثات بين الفرق.",
+  "lang": "ar",
+  "dir": "rtl",
+  "id": "/",
+  "start_url": "/map?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#04241E",
+  "theme_color": "#04241E",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "الخريطة الحيّة", "url": "/map", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "المحادثات", "url": "/messages", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "تسجيل أسرة", "url": "/households/new", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "السجل المدني", "url": "/civil", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

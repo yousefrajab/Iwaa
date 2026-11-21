@@ -37,7 +37,7 @@ projectsRouter.get('/:id', async (req, res) => {
   for (const d of byDay) { const k = d.deliveredAt.toISOString().slice(0, 10); days.set(k, (days.get(k) ?? 0) + 1); }
   res.json({
     project: {
-      id: p.id, name: p.name, stage: p.stage, aidType: p.aidType, org: p.org.name, donor: p.donor.name, target: p.target, unit: p.unit, budget: p.budget, startsAt: p.startsAt, endsAt: p.endsAt, rules: p.rules,
+      id: p.id, name: p.name, stage: p.stage, aidType: p.aidType, org: p.org.name, orgId: p.orgId, donor: p.donor.name, target: p.target, unit: p.unit, budget: p.budget, startsAt: p.startsAt, endsAt: p.endsAt, rules: p.rules,
       quotas: p.quotas.map((q) => ({ campId: q.campId, camp: q.camp.name, latitude: q.camp.latitude, longitude: q.camp.longitude, quota: q.quota, nominated: q.nominated, accepted: q.accepted, delivered: del.find((d) => d.campId === q.campId)?._count ?? 0 })),
       daily: [...days.entries()].sort().map(([day, count]) => ({ day, count })),
     },

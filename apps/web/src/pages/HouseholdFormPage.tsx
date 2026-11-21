@@ -1,37 +1,66 @@
-import { CHRONIC, DISABILITIES, ORIGINS, RELATIONS, vulnerability } from '@iwaa/shared';
+import { ageOf, CHRONIC, deriveFamily, DISABILITIES, INJURIES, LIFE, lifeLabel, MARITAL, maritalLabel, missingFields, MULTI_SEP, ORIGINS, RELATIONS, splitMulti, vulnerability } from '@iwaa/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Baby, Check, HeartPulse, MapPin, Plus, Save, Trash2, UserRound, Users } from 'lucide-react';
+import { Baby, BadgeCheck, Check, CircleAlert, Fingerprint, HeartPulse, MapPin, Plus, Save, Sparkles, Trash2, UserRound, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Gauge } from '../components/charts';
 import { BaseMap, FitTo, ringOf, TentPicker } from '../components/maps';
 import { Card, ErrorBox, Hero, Pill, Skeleton } from '../components/ui';
 import { ApiError, get, post } from '../lib/api';
+import type { Family } from './CivilPage';
 
 type Camp = { id: number; name: string; latitude: number; longitude: number; boundary: GeoJSON.Polygon };
-type Member = { id?: number; name: string; sex: 'M' | 'F' | ''; birthYear: string; relation: string; disability: string; chronic: string; pregnant: boolean; orphan: boolean };
-type Form = { campId: string; headName: string; headNationalId: string; phone: string; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string; shelterUnit: string; members: Member[] };
-const blankMember = (relation = ''): Member => ({ name: '', sex: '', birthYear: '', relation, disability: '', chronic: '', pregnant: false, orphan: false });
-const YEAR = new Date().getFullYear();
+type Member = { id?: number; name: string; sex: 'M' | 'F' | ''; birthDate: string; birthYear: string; lifeStatus: string; relation: string; nationalId: string; maritalStatus: string; injury: string; disability: string; chronic: string; pregnant: boolean; orphan: boolean };
+type Form = { campId: string; headName: string; headNationalId: string; phone: string; altPhone: string; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string; shelterUnit: string; members: Member[] };
+type Loaded = {
+  household: { camp: { id: number }; headName: string; nationalId: string; phone: string; altPhone: string | null; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string | null; shelterUnit: string | null; latitude: number; longitude: number };
+  members: { id: number; name: string; sex: string; birthYear: number; birthDate: string | null; lifeStatus: string; relation: string; nationalId: string | null; maritalStatus: string | null; injury: string | null; disability: string | null; chronic: string | null; pregnant: boolean; orphan: boolean }[];
+};
+const blankMember = (relation = ''): Member => ({ name: '', sex: '', birthDate: '', birthYear: '', lifeStatus: 'حي', relation, nationalId: '', maritalStatus: relation === 'رب الأسرة' ? 'متزوج' : '', injury: '', disability: '', chronic: '', pregnant: false, orphan: false });
+const TODAY = new Date().toISOString().slice(0, 10);
+/** The year a member was born, from the full date when given, otherwise from the year box. */
+const yearOfMember = (m: Member) => (m.birthDate ? Number(m.birthDate.slice(0, 4)) : Number(m.birthYear) || 0);
+const toShared = (m: Member) => ({ ...m, birthYear: yearOfMember(m), birthDate: m.birthDate || null, lifeStatus: m.lifeStatus || 'حي', nationalId: m.nationalId || null });
+
+/**
+ * The relation filled in when data entry leaves it empty: the second adult of the opposite sex to the
+ * head is the spouse, everyone else a son or daughter (as the field systems infer it).
+ */
+function autoRelation(members: Member[], m: Member, i: number) {
+  const head = members.find((x) => x.relation === 'رب الأسرة');
+  const age = yearOfMember(m) ? ageOf(toShared(m)) : null;
+  const hasSpouse = members.some((x, j) => j !== i && (x.relation === 'زوج' || x.relation === 'زوجة'));
+  if (i === 1 && !hasSpouse && head?.sex && m.sex && m.sex !== head.sex && (age === null || age >= 16)) return m.sex === 'M' ? 'زوج' : 'زوجة';
+  return m.sex === 'F' ? 'ابنة' : m.sex === 'M' ? 'ابن' : '';
+}
 
 /** Register a new household or edit one: the head's details, the tent on the map, and every member. */
 export function HouseholdFormPage() {
   const { id } = useParams();
   const editing = !!id;
+  const [params] = useSearchParams();
   const nav = useNavigate();
   const qc = useQueryClient();
   const opts = useQuery({ queryKey: ['household-form-options'], queryFn: () => get<{ camps: Camp[] }>('/households/form-options') });
-  const existing = useQuery({ queryKey: ['household', id], queryFn: () => get<{ household: { campId?: number; camp: { id: number }; headName: string; nationalId: string; phone: string; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string; shelterUnit: string; latitude: number; longitude: number }; members: (Omit<Member, 'birthYear' | 'disability' | 'chronic'> & { birthYear: number; disability: string | null; chronic: string | null })[] }>(`/households/${id}`), enabled: editing });
-  const [form, setForm] = useState<Form | null>(editing ? null : { campId: '', headName: '', headNationalId: '', phone: '', femaleHeaded: false, noIncome: true, origin: '', displacedOn: '', shelterUnit: '', members: [blankMember('رب الأسرة')] });
+  const existing = useQuery({ queryKey: ['household', id], queryFn: () => get<Loaded>(`/households/${id}`), enabled: editing });
+  const [form, setForm] = useState<Form | null>(editing ? null : { campId: '', headName: '', headNationalId: params.get('nid')?.replace(/\D/g, '').slice(0, 9) ?? '', phone: '', altPhone: '', femaleHeaded: false, noIncome: true, origin: '', displacedOn: '', shelterUnit: '', members: [blankMember('رب الأسرة')] });
   const [tent, setTent] = useState<[number, number] | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [sizeText, setSizeText] = useState<string | null>(null);
+  const [openHealth, setOpenHealth] = useState<Set<number>>(new Set());
 
   if (editing && !form && existing.data) {
     const h = existing.data.household;
-    setForm({ campId: String(h.camp.id), headName: h.headName, headNationalId: h.nationalId, phone: h.phone, femaleHeaded: h.femaleHeaded, noIncome: h.noIncome, origin: h.origin, displacedOn: h.displacedOn.slice(0, 10), shelterUnit: h.shelterUnit,
-      members: existing.data.members.map((m) => ({ ...m, sex: m.sex as 'M' | 'F', birthYear: String(m.birthYear), disability: m.disability ?? '', chronic: m.chronic ?? '' })) });
+    setForm({ campId: String(h.camp.id), headName: h.headName, headNationalId: h.nationalId, phone: h.phone, altPhone: h.altPhone ?? '', femaleHeaded: h.femaleHeaded, noIncome: h.noIncome, origin: h.origin, displacedOn: h.displacedOn?.slice(0, 10) ?? '', shelterUnit: h.shelterUnit ?? '',
+      members: existing.data.members.map((m) => ({ id: m.id, name: m.name, sex: m.sex as 'M' | 'F', birthDate: m.birthDate?.slice(0, 10) ?? '', birthYear: String(m.birthYear), lifeStatus: m.lifeStatus, relation: m.relation, nationalId: m.nationalId ?? '', maritalStatus: m.maritalStatus ?? '', injury: m.injury ?? '', disability: m.disability ?? '', chronic: m.chronic ?? '', pregnant: m.pregnant, orphan: m.orphan })) });
     setTent([h.latitude, h.longitude]);
   }
+
+  // The civil registry knows the head of family by their ID: offer to fill in the whole family.
+  const nid = form?.headNationalId ?? '';
+  const civil = useQuery({ queryKey: ['civil', 'lookup', nid], queryFn: () => get<Family>(`/civil/lookup/${nid}`), enabled: !editing && /^\d{9}$/.test(nid), retry: false, staleTime: 300_000 });
+  const [filledFrom, setFilledFrom] = useState<string | null>(null);
+  const [skip, setSkip] = useState<Set<string>>(new Set());
 
   const save = useMutation({
     mutationFn: (body: unknown) => (editing ? fetch(`/api/v1/households/${id}`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new ApiError(r.status, d.error, d.fields); return d; }) : post<{ household: { id: number; code: string } }>('/households', body)),
@@ -39,28 +68,67 @@ export function HouseholdFormPage() {
     onError: (e) => setFieldErrors((e as ApiError).fields ?? {}),
   });
 
+  // What the server will conclude on its own: widows and orphans from who has died, and what is still missing.
+  // Members without a birth date yet still count for widowhood (the head usually is one of them).
+  const derived = useMemo(() => (form ? deriveFamily(form.members.map((m, i) => toShared({ ...m, relation: m.relation || autoRelation(form.members, m, i) }))) : []), [form]);
+  const missing = useMemo(() => (form ? missingFields({ phone: form.phone, members: form.members.map(toShared) }) : []), [form]);
+  const preview = useMemo(() => (form ? vulnerability({ femaleHeaded: form.femaleHeaded, noIncome: form.noIncome, daysSinceAid: null, members: derived.filter((m) => m.birthYear).map((m) => ({ ...m, age: ageOf(m) })) }) : null), [form, derived]);
   const camp = opts.data?.camps.find((c) => String(c.id) === form?.campId);
-  const preview = useMemo(() => form ? vulnerability({ femaleHeaded: form.femaleHeaded, noIncome: form.noIncome, daysSinceAid: null, members: form.members.filter((m) => m.birthYear).map((m) => ({ age: YEAR - Number(m.birthYear), disability: m.disability || null, chronic: m.chronic || null, pregnant: m.pregnant, orphan: m.orphan })) }) : null, [form]);
   if (opts.isError) return <ErrorBox error={opts.error} />;
   if (!form || !opts.data) return <Skeleton h={500} />;
 
+  // A data-entry account works in one camp: its camp is filled in (and its map shown) straight away.
+  if (!form.campId && opts.data.camps.length === 1) setForm({ ...form, campId: String(opts.data.camps[0]!.id) });
+
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm({ ...form, [k]: v });
+  /** Opens or closes member rows to match the family size; rows that already have a name are kept. */
+  const resize = (n: number) => {
+    const target = Math.max(1, Math.min(30, n || 1));
+    let members = [...form.members];
+    while (members.length < target) members.push(blankMember(members.length === 1 && form.members[0]?.sex === 'M' ? 'زوجة' : members.length === 1 && form.members[0]?.sex === 'F' ? 'زوج' : ''));
+    while (members.length > target && !members[members.length - 1]!.name.trim() && members[members.length - 1]!.relation !== 'رب الأسرة') members = members.slice(0, -1);
+    setForm({ ...form, members });
+  };
   const setMember = (i: number, patch: Partial<Member>) => {
     const members = form.members.map((m, j) => (j === i ? { ...m, ...patch } : m));
     const head = members.find((m) => m.relation === 'رب الأسرة');
     setForm({ ...form, members, ...(head && i === members.indexOf(head) ? { headName: head.name || form.headName, femaleHeaded: head.sex === 'F' } : {}) });
   };
+  /** Replaces the members with the head and the chosen relatives from the civil registry. */
+  const fillFromCivil = (fam: Family) => {
+    const c = fam.citizen;
+    const keep = (nidOf: string) => form.members.find((m) => m.nationalId === nidOf || (m.relation === 'رب الأسرة' && nidOf === c.nationalId));
+    const asMember = (p: Family['citizen'], relation: string): Member => {
+      const old = keep(p.nationalId);
+      return { ...blankMember(relation), ...(old ?? {}), name: p.name, sex: p.sex, birthDate: p.birthDate ?? '', birthYear: p.birthDate?.slice(0, 4) ?? '', lifeStatus: p.lifeStatus, relation, nationalId: relation === 'رب الأسرة' ? '' : p.nationalId, maritalStatus: p.maritalStatus ?? '' };
+    };
+    const rest = fam.family.filter((f) => !skip.has(f.nationalId) && ['زوجة', 'زوج', 'ابن', 'ابنة', 'أم رب الأسرة'].includes(f.relation) && !(f.registered && f.relation !== 'زوج' && f.relation !== 'زوجة' && f.living))
+      .map((f) => asMember({ ...f, registered: null }, f.relation));
+    setForm({ ...form, headName: c.name, femaleHeaded: c.sex === 'F', members: [asMember(c, 'رب الأسرة'), ...rest] });
+    setFilledFrom(c.nationalId);
+  };
+  /** A member's ID typed in full: fill their name, sex and birth date from the registry. */
+  const memberId = (i: number, v: string) => {
+    setMember(i, { nationalId: v });
+    if (v.length !== 9 || form.members[i]?.name.trim()) return;
+    void get<Family>(`/civil/lookup/${v}`).then((f) => setForm((cur) => cur && { ...cur, members: cur.members.map((m, j) => (j === i && m.nationalId === v ? { ...m, name: f.citizen.name, sex: f.citizen.sex, birthDate: f.citizen.birthDate ?? '', birthYear: f.citizen.birthDate?.slice(0, 4) ?? '', lifeStatus: f.citizen.lifeStatus, maritalStatus: f.citizen.maritalStatus ?? m.maritalStatus } : m)) })).catch(() => {});
+  };
+  const relationFor = (m: Member, i: number) => autoRelation(form.members, m, i);
   const err = (k: string) => fieldErrors[k] && <small style={{ color: 'var(--rose)' }}>{fieldErrors[k]}</small>;
+  const auto = (_m: Member, i: number) => derived[i];
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     setFieldErrors({});
     const head = form.members.find((m) => m.relation === 'رب الأسرة');
-    save.mutate({ ...form, headName: head?.name || form.headName, campId: Number(form.campId), latitude: tent?.[0], longitude: tent?.[1], members: form.members.map((m) => ({ ...m, birthYear: Number(m.birthYear), disability: m.disability || null, chronic: m.chronic || null })) });
+    save.mutate({
+      ...form, headName: head?.name || form.headName, campId: Number(form.campId), altPhone: form.altPhone || null, latitude: tent?.[0], longitude: tent?.[1],
+      members: form.members.map((m, i) => ({ ...m, relation: m.relation || relationFor(m, i), birthYear: yearOfMember(m), birthDate: m.birthDate || null, nationalId: m.relation === 'رب الأسرة' ? form.headNationalId : m.nationalId || null, maritalStatus: m.maritalStatus || null, injury: m.injury || null, disability: m.disability || null, chronic: m.chronic || null })),
+    });
   };
 
   return (
     <form onSubmit={submit} style={{ display: 'contents' }}>
-      <Hero title={editing ? 'تعديل بيانات الأسرة' : 'تسجيل أسرة جديدة'} sub="بيانات رب الأسرة، ومكان الخيمة في المخيم، وكل أفراد الأسرة. يُحسب مؤشر الهشاشة تلقائيًا وأنت تكتب."
+      <Hero title={editing ? 'تعديل بيانات الأسرة' : 'تسجيل أسرة جديدة'} sub="بيانات رب الأسرة، ومكان الخيمة في المخيم، وكل أفراد الأسرة. الأرامل والأيتام ومؤشر الهشاشة تُحسب تلقائيًا وأنت تكتب."
         crumbs={[{ to: '/households', label: 'الأسر' }, { label: editing ? 'تعديل' : 'تسجيل أسرة' }]}
         actions={<><Link className="hbtn" to={editing ? `/households/${id}` : '/households'}>إلغاء</Link><button type="submit" className="hbtn pri" disabled={save.isPending}><Save size={17} />{save.isPending ? 'جارٍ الحفظ…' : editing ? 'حفظ التعديلات' : 'تسجيل الأسرة'}</button></>} />
 
@@ -69,13 +137,22 @@ export function HouseholdFormPage() {
       <div className="grid g-21">
         <Card title="رب الأسرة وبيانات السكن" Icon={UserRound} tone="sky">
           <div className="fgrid">
-            <F label="المخيم *">{<select className="inp" value={form.campId} onChange={(e) => { set('campId', e.target.value); setTent(null); }} required><option value="">اختر المخيم</option>{opts.data.camps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}{err('campId')}</F>
+            {opts.data.camps.length > 1 && <F label="المخيم *">{<select className="inp" value={form.campId} onChange={(e) => { set('campId', e.target.value); setTent(null); }} required><option value="">اختر المخيم</option>{opts.data.camps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}{err('campId')}</F>}
             <F label="رقم هوية رب الأسرة *"><input className="inp mono" inputMode="numeric" maxLength={9} value={form.headNationalId} onChange={(e) => set('headNationalId', e.target.value.replace(/\D/g, ''))} required />{err('headNationalId')}</F>
-            <F label="رقم الجوال *"><input className="inp mono" inputMode="tel" placeholder="0599123456" value={form.phone} onChange={(e) => set('phone', e.target.value.replace(/\D/g, ''))} required />{err('phone')}</F>
-            <F label="رقم الخيمة أو الغرفة *"><input className="inp" placeholder="خيمة أ-12" value={form.shelterUnit} onChange={(e) => set('shelterUnit', e.target.value)} required />{err('shelterUnit')}</F>
+            <F label="الجوال الأساسي *"><input className="inp mono" inputMode="tel" placeholder="0599123456" maxLength={10} value={form.phone} onChange={(e) => set('phone', e.target.value.replace(/\D/g, ''))} required />{err('phone')}</F>
+            <F label="جوال بديل"><input className="inp mono" inputMode="tel" placeholder="اختياري" maxLength={10} value={form.altPhone} onChange={(e) => set('altPhone', e.target.value.replace(/\D/g, ''))} />{err('altPhone')}</F>
             <F label="السكن الأصلي *"><select className="inp" value={form.origin} onChange={(e) => set('origin', e.target.value)} required><option value="">اختر</option>{ORIGINS.map((o) => <option key={o}>{o}</option>)}</select>{err('origin')}</F>
-            <F label="تاريخ النزوح *"><input className="inp" type="date" value={form.displacedOn} max={new Date().toISOString().slice(0, 10)} onChange={(e) => set('displacedOn', e.target.value)} required />{err('displacedOn')}</F>
+            <F label="عدد أفراد الأسرة *">
+              <div className="size-stepper">
+                <button type="button" className="ib" onClick={() => resize(form.members.length - 1)} aria-label="إنقاص عدد الأفراد" disabled={form.members.length <= 1}>−</button>
+                <input className="inp num" inputMode="numeric" value={sizeText ?? String(form.members.length)} onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); setSizeText(v); if (v) resize(Number(v)); }} onBlur={() => setSizeText(null)} aria-label="عدد أفراد الأسرة" />
+                <button type="button" className="ib" onClick={() => resize(form.members.length + 1)} aria-label="زيادة عدد الأفراد" disabled={form.members.length >= 30}>+</button>
+              </div>
+              <small className="muted">تُفتح خانة لكل فرد تلقائيًا (مع رب الأسرة)</small>
+            </F>
           </div>
+          {!editing && civil.data && <CivilFound fam={civil.data} filled={filledFrom === civil.data.citizen.nationalId} skip={skip} toggle={(x) => { const n = new Set(skip); if (n.has(x)) n.delete(x); else n.add(x); setSkip(n); }} fill={() => fillFromCivil(civil.data)} />}
+          {!editing && civil.isError && (civil.error as ApiError).status === 404 && <div className="civil-found warn" style={{ marginTop: 12 }}><div className="cf-h"><Fingerprint size={16} /> الرقم غير موجود في السجل المدني — أكمل البيانات يدويًا، وسيُضاف إلى السجل عند الحفظ.</div></div>}
           <div className="chips" style={{ marginTop: 14 }}>
             <Toggle on={form.noIncome} onClick={() => set('noIncome', !form.noIncome)}>بلا مصدر دخل</Toggle>
             <Toggle on={form.femaleHeaded} onClick={() => set('femaleHeaded', !form.femaleHeaded)}>أسرة تعيلها امرأة</Toggle>
@@ -84,6 +161,7 @@ export function HouseholdFormPage() {
         <Card title="مؤشر الهشاشة المتوقع" hint="يتحدث مع كل تعديل" Icon={HeartPulse} tone="rose">
           {preview && <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}><Gauge score={preview.score} />
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, justifyContent: 'center' }}>{preview.parts.map((p) => <Pill key={p.label} tone="rose">{p.label} +{p.points}</Pill>)}</div></div>}
+          {missing.length > 0 && <div style={{ marginTop: 12, background: 'var(--amber-soft)', color: 'var(--amber)', borderRadius: 12, padding: '10px 12px', fontSize: 12.5 }}><CircleAlert size={14} style={{ verticalAlign: -2 }} /> تُحفظ الأسرة وتظهر في «بيانات ناقصة» لأنها تفتقد: {missing.join('، ')}</div>}
         </Card>
       </div>
 
@@ -96,25 +174,45 @@ export function HouseholdFormPage() {
         ) : <div className="empty">اختر المخيم لتظهر خريطته.</div>}
       </Card>
 
-      <Card title={`أفراد الأسرة (${form.members.length})`} hint="ابدأ برب الأسرة. سنة الميلاد تكفي لحساب العمر." Icon={Users} tone="violet"
-        right={<button type="button" className="btn" onClick={() => set('members', [...form.members, blankMember()])}><Plus size={15} />إضافة فرد</button>}>
+      <Card title={`أفراد الأسرة (${form.members.length})`} hint="الخانات تُفتح حسب «عدد أفراد الأسرة» في الأعلى. سجّل الزوج أو الزوجة المتوفى أيضًا: يُحدَّد الأرمل والأيتام تلقائيًا." Icon={Users} tone="violet"
+        right={<button type="button" className="btn" onClick={() => resize(form.members.length + 1)}><Plus size={15} />فرد إضافي</button>}>
         {err('members')}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {form.members.map((m, i) => (
-            <div key={i} className="member-row">
-              <F label={`الاسم الرباعي${m.relation === 'رب الأسرة' ? ' (رب الأسرة)' : ''} *`}><input className="inp" value={m.name} onChange={(e) => setMember(i, { name: e.target.value })} required />{err(`members.${i}.name`)}</F>
-              <F label="صلة القرابة *"><select className="inp" value={m.relation} onChange={(e) => setMember(i, { relation: e.target.value })} required><option value="">اختر</option>{RELATIONS.map((r) => <option key={r}>{r}</option>)}</select></F>
-              <F label="الجنس *"><select className="inp" value={m.sex} onChange={(e) => setMember(i, { sex: e.target.value as 'M' | 'F', pregnant: e.target.value === 'M' ? false : m.pregnant })} required><option value="">اختر</option><option value="M">ذكر</option><option value="F">أنثى</option></select></F>
-              <F label="سنة الميلاد *"><input className="inp num" inputMode="numeric" maxLength={4} value={m.birthYear} onChange={(e) => setMember(i, { birthYear: e.target.value.replace(/\D/g, '') })} required />{m.birthYear.length === 4 && <small className="muted">{YEAR - Number(m.birthYear)} سنة</small>}{err(`members.${i}.birthYear`)}</F>
-              <F label="إعاقة"><select className="inp" value={m.disability} onChange={(e) => setMember(i, { disability: e.target.value })}><option value="">لا يوجد</option>{DISABILITIES.map((d) => <option key={d}>{d}</option>)}</select></F>
-              <F label="مرض مزمن"><select className="inp" value={m.chronic} onChange={(e) => setMember(i, { chronic: e.target.value })}><option value="">لا يوجد</option>{CHRONIC.map((d) => <option key={d}>{d}</option>)}</select></F>
-              <div className="chips" style={{ alignSelf: 'end', paddingBottom: 4 }}>
-                {m.sex === 'F' && <Toggle on={m.pregnant} onClick={() => setMember(i, { pregnant: !m.pregnant })}><Baby size={13} />حامل</Toggle>}
-                {Number(m.birthYear) > YEAR - 18 && <Toggle on={m.orphan} onClick={() => setMember(i, { orphan: !m.orphan })}>يتيم</Toggle>}
-                {form.members.length > 1 && <button type="button" className="ib" style={{ width: 36, height: 36, color: 'var(--rose)' }} onClick={() => set('members', form.members.filter((_, j) => j !== i))} aria-label={`حذف ${m.name || 'الفرد'}`}><Trash2 size={16} /></button>}
+          {form.members.map((m, i) => {
+            const a = auto(m, i);
+            const healthCount = splitMulti(m.injury).length + splitMulti(m.disability).length + splitMulti(m.chronic).length;
+            const healthOpen = openHealth.has(i) || healthCount > 0;
+            const age = yearOfMember(m) ? ageOf(toShared(m)) : null;
+            const widowed = a && a.maritalStatus === 'أرمل' && m.maritalStatus !== 'أرمل';
+            const orphaned = a && a.orphan && !m.orphan;
+            return (
+              <div key={i} className={`member-row${m.lifeStatus === 'متوفى' ? ' dead' : ''}`}>
+                <F label={`الاسم الرباعي${m.relation === 'رب الأسرة' ? ' (رب الأسرة)' : ''} *`}><input className="inp" value={m.name} onChange={(e) => setMember(i, { name: e.target.value })} required />{err(`members.${i}.name`)}</F>
+                <F label="صلة القرابة"><select className="inp" value={m.relation} onChange={(e) => setMember(i, { relation: e.target.value })}><option value="">تلقائي: {relationFor(m, i) || 'ابن/ابنة'}</option>{RELATIONS.map((r) => <option key={r}>{r}</option>)}</select></F>
+                <F label="الجنس *"><select className="inp" value={m.sex} onChange={(e) => setMember(i, { sex: e.target.value as 'M' | 'F', pregnant: e.target.value === 'M' ? false : m.pregnant })} required><option value="">اختر</option><option value="M">ذكر</option><option value="F">أنثى</option></select></F>
+                <F label="تاريخ الميلاد *">
+                  <input className="inp" type="date" max={TODAY} value={m.birthDate} onChange={(e) => setMember(i, { birthDate: e.target.value })} required={!m.birthYear} />
+                  {!m.birthDate && <input className="inp num" inputMode="numeric" maxLength={4} placeholder="أو سنة الميلاد فقط" value={m.birthYear} onChange={(e) => setMember(i, { birthYear: e.target.value.replace(/\D/g, '') })} style={{ height: 34, marginTop: 4 }} />}
+                  {age !== null && <small className="muted">{age} سنة</small>}{err(`members.${i}.birthDate`)}{err(`members.${i}.birthYear`)}
+                </F>
+                <F label="الحالة الحياتية"><select className="inp" value={m.lifeStatus} onChange={(e) => setMember(i, { lifeStatus: e.target.value })}>{LIFE.map((x) => <option key={x} value={x}>{lifeLabel(x, m.sex || 'M')}</option>)}</select></F>
+                <F label="رقم الهوية">{m.relation === 'رب الأسرة' ? <input className="inp mono" value={form.headNationalId} disabled title="رقم هوية رب الأسرة من الأعلى" /> : <input className="inp mono" inputMode="numeric" maxLength={9} placeholder={age !== null && age < 16 ? 'اختياري للأطفال' : '9 أرقام'} value={m.nationalId} onChange={(e) => memberId(i, e.target.value.replace(/\D/g, ''))} />}{err(`members.${i}.nationalId`)}</F>
+                <F label="الحالة الاجتماعية"><select className="inp" value={m.maritalStatus} onChange={(e) => setMember(i, { maritalStatus: e.target.value })}><option value="">اختر</option>{MARITAL.map((x) => <option key={x} value={x}>{maritalLabel(x, m.sex || 'M')}</option>)}</select>{widowed && <small style={{ color: 'var(--violet)' }}><Sparkles size={11} /> سيُسجَّل {maritalLabel('أرمل', m.sex)} تلقائيًا</small>}</F>
+                {!healthOpen ? (
+                  <button type="button" className="health-toggle" onClick={() => setOpenHealth(new Set(openHealth).add(i))}><Plus size={14} />إصابة أو إعاقة أو مرض مزمن</button>
+                ) : <div className="health-row">
+                  <MultiPick label="الإصابات" options={INJURIES} value={m.injury} onChange={(v) => setMember(i, { injury: v })} tone="rose" />
+                  <MultiPick label="الإعاقات" options={DISABILITIES} value={m.disability} onChange={(v) => setMember(i, { disability: v })} tone="violet" />
+                  <MultiPick label="الأمراض المزمنة" options={CHRONIC} value={m.chronic} onChange={(v) => setMember(i, { chronic: v })} tone="amber" />
+                </div>}
+                <div className="chips" style={{ alignSelf: 'end', paddingBottom: 4 }}>
+                  {m.sex === 'F' && m.lifeStatus !== 'متوفى' && <Toggle on={m.pregnant} onClick={() => setMember(i, { pregnant: !m.pregnant })}><Baby size={13} />حامل</Toggle>}
+                  {age !== null && age < 18 && (orphaned ? <Pill tone="violet"><Sparkles size={12} />يتيم تلقائيًا</Pill> : <Toggle on={m.orphan} onClick={() => setMember(i, { orphan: !m.orphan })}>يتيم</Toggle>)}
+                  {form.members.length > 1 && <button type="button" className="ib" style={{ width: 36, height: 36, color: 'var(--rose)' }} onClick={() => set('members', form.members.filter((_, j) => j !== i))} aria-label={`حذف ${m.name || 'الفرد'}`}><Trash2 size={16} /></button>}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
@@ -122,6 +220,66 @@ export function HouseholdFormPage() {
         <button type="submit" className="btn pri" disabled={save.isPending} style={{ height: 44, padding: '0 22px' }}><Save size={16} />{save.isPending ? 'جارٍ الحفظ…' : editing ? 'حفظ التعديلات' : 'تسجيل الأسرة'}</button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Several choices at once (a person can have more than one illness). «أخرى» opens a short note;
+ * the value is stored as one text, e.g. «سكري، ضغط، أخرى: نقص مناعة».
+ */
+function MultiPick({ label, options, value, onChange, tone }: { label: string; options: readonly string[]; value: string; onChange: (v: string) => void; tone: 'rose' | 'violet' | 'amber' }) {
+  const parts = splitMulti(value);
+  const other = parts.find((p) => p.startsWith('أخرى'));
+  const otherNote = other?.replace(/^أخرى:?\s*/, '') ?? '';
+  const picked = new Set(parts.filter((p) => !p.startsWith('أخرى')));
+  const emit = (set: Set<string>, note: string | null) => onChange([...options.filter((o) => o !== 'أخرى' && set.has(o)), ...(note !== null ? [note ? `أخرى: ${note}` : 'أخرى'] : [])].join(MULTI_SEP));
+  const toggle = (o: string) => {
+    if (o === 'أخرى') return emit(picked, other ? null : '');
+    const s = new Set(picked);
+    if (s.has(o)) s.delete(o); else s.add(o);
+    emit(s, other ? otherNote : null);
+  };
+  return (
+    <fieldset className={`multi ${tone}`}>
+      <legend>{label}{parts.length > 0 && <span className="multi-count">{parts.length}</span>}</legend>
+      <div className="multi-opts">
+        {options.map((o) => { const on = o === 'أخرى' ? !!other : picked.has(o); return <button type="button" key={o} className={`multi-opt${on ? ' on' : ''}`} aria-pressed={on} onClick={() => toggle(o)}>{on && <Check size={12} />}{o}</button>; })}
+      </div>
+      {other !== undefined && <input className="inp multi-note" autoFocus placeholder={`اكتب ${label === 'الأمراض المزمنة' ? 'المرض' : label === 'الإعاقات' ? 'الإعاقة' : 'الإصابة'}…`} value={otherNote} maxLength={60} onChange={(e) => emit(picked, e.target.value.replace(/[،,]/g, ' '))} />}
+    </fieldset>
+  );
+}
+
+function CivilFound({ fam, filled, skip, toggle, fill }: { fam: Family; filled: boolean; skip: Set<string>; toggle: (id: string) => void; fill: () => void }) {
+  const c = fam.citizen;
+  if (c.registered) return (
+    <div className="civil-found warn" style={{ marginTop: 12 }}>
+      <div className="cf-h"><CircleAlert size={16} /> {c.name} مسجّل{c.registered.asHead ? ' كرب أسرة' : ' كفرد في أسرة'} في {c.registered.campName} ({c.registered.code}).</div>
+      <div className="cf-a"><Link className="btn sm" to={`/households/${c.registered.householdId}`}>فتح ملف الأسرة</Link></div>
+    </div>
+  );
+  const rel = fam.family.filter((f) => ['زوجة', 'زوج', 'ابن', 'ابنة', 'أم رب الأسرة'].includes(f.relation));
+  const chosen = rel.filter((f) => !skip.has(f.nationalId)).length;
+  return (
+    <div className="civil-found" style={{ marginTop: 12 }}>
+      <div className="cf-h"><BadgeCheck size={17} /> وُجد في السجل المدني: {c.name} <span className="muted" style={{ fontWeight: 500 }}>· {c.age ?? '—'} سنة · {c.maritalStatus ?? ''}</span></div>
+      {rel.length > 0 && (
+        <>
+          <small className="muted">العائلة في السجل — اضغط على فرد لاستبعاده (مثل ابن متزوج يسكن وحده):</small>
+          <ul>
+            {rel.map((f) => (
+              <li key={f.nationalId} className={skip.has(f.nationalId) ? 'off' : ''} onClick={() => toggle(f.nationalId)} style={{ cursor: 'pointer' }} title={f.registered ? `مسجّل في ${f.registered.campName}` : undefined}>
+                {f.relation}: {f.firstName} · {f.age ?? '—'} س{!f.living && ` · ${f.lifeStatus}`}{f.registered && ' · مسجّل'}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="cf-a">
+        <button type="button" className="btn pri sm" onClick={fill}><Sparkles size={14} /> {filled ? 'أُعيدت التعبئة' : `املأ النموذج بالأسرة (${chosen + 1} أفراد)`}</button>
+        {filled && <span className="id-ok"><Check size={14} /> تمت تعبئة الأفراد من السجل — راجعهم وأكمل الصحة والإعاقات</span>}
+      </div>
+    </div>
   );
 }
 

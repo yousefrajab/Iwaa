@@ -54,6 +54,7 @@ export function HouseholdsPage() {
         {LEVELS.map((l) => <button key={l} className={`chipbtn${level === l ? ' on' : ''}`} onClick={() => set('level', l)}>{LEVEL_LABEL[l]} <em>{d ? N(d.levels[l]) : ''}</em></button>)}
         <button className={`chipbtn${params.get('stale') ? ' on' : ''}`} onClick={() => set('stale', params.get('stale') ? null : '1')}>بلا مساعدة 30+ يومًا</button>
         <button className={`chipbtn${params.get('verification') ? ' on' : ''}`} onClick={() => set('verification', params.get('verification') ? null : 'PENDING')}>بانتظار التحقق</button>
+        <button className={`chipbtn${params.get('incomplete') ? ' on' : ''}`} onClick={() => set('incomplete', params.get('incomplete') ? null : '1')}>ناقصة البيانات</button>
       </div>
       {!d ? <Skeleton h={500} /> : (
         <Card title={<>النتائج <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>({N(d.total)})</span></>} hint="اضغط أي أسرة لفتح ملفها" Icon={Lock} tone="teal" flush

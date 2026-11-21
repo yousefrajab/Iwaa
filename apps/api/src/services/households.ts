@@ -1,5 +1,7 @@
-import { householdSchema, type HouseholdInput } from '@iwaa/shared';
+import { deriveFamily, householdSchema, isLiving, missingFields, type HouseholdInput } from '@iwaa/shared';
 import { prisma } from '../db.ts';
+import { learnFromHousehold } from './civil.ts';
+import { campStaff, notify } from './notify.ts';
 import type { SessionUser } from '../lib/auth.ts';
 import { scopedCampIds } from '../lib/auth.ts';
 import { HttpError } from '../lib/errors.ts';
@@ -38,20 +40,40 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
   if (id && !existing) throw new HttpError(404, 'هذه الأسرة غير موجودة أو خارج نطاق صلاحياتك.');
   const moved = existing && existing.campId !== input.campId;
   const pos = input.latitude && input.longitude ? { latitude: input.latitude, longitude: input.longitude } : existing && !moved ? { latitude: existing.latitude, longitude: existing.longitude } : placeInCamp(camp);
+  // A full birth date fixes the year; then widowhood and orphanhood follow from who has died.
+  const previous = existing ? await prisma.person.findMany({ where: { householdId: existing.id }, select: { nationalId: true, name: true, joinedOn: true } }) : [];
+  const members = deriveFamily(input.members.map(({ id: _id, ...m }) => ({ ...m, birthYear: m.birthDate ? m.birthDate.getFullYear() : m.birthYear })))
+    .map((m) => ({ ...m, joinedOn: previous.find((p) => (m.nationalId && p.nationalId === m.nationalId) || p.name === m.name)?.joinedOn ?? new Date() }));
+  const missing = missingFields({ phone: input.phone, members });
   const data = {
-    campId: input.campId, headName: input.headName, headNationalId: input.headNationalId, phone: input.phone, femaleHeaded: input.femaleHeaded,
-    noIncome: input.noIncome, origin: input.origin, displacedOn: input.displacedOn, shelterUnit: input.shelterUnit, ...pos, size: input.members.length,
+    campId: input.campId, headName: input.headName, headNationalId: input.headNationalId, phone: input.phone, altPhone: input.altPhone, femaleHeaded: input.femaleHeaded,
+    noIncome: input.noIncome, origin: input.origin, displacedOn: input.displacedOn, shelterUnit: input.shelterUnit, ...pos,
+    size: members.filter(isLiving).length, missing, incomplete: missing.length > 0,
   };
-  const members = input.members.map(({ id: _id, ...m }) => m);
 
   const saved = await prisma.$transaction(async (tx) => {
     if (existing) {
       await tx.person.deleteMany({ where: { householdId: existing.id } });
-      return tx.household.update({ where: { id: existing.id }, data: { ...data, members: { create: members } } });
+      const h = await tx.household.update({ where: { id: existing.id }, data: { ...data, members: { create: members } } });
+      if (moved) {
+        // Moving to another camp closes the old stay and opens a new one.
+        await tx.residence.updateMany({ where: { householdId: h.id, until: null }, data: { until: new Date() } });
+        await tx.residence.create({ data: { householdId: h.id, campId: input.campId, byId: user.id } });
+      }
+      return h;
     }
-    return tx.household.create({ data: { ...data, code: await nextCode(), verification: 'PENDING', members: { create: members } } });
+    return tx.household.create({ data: { ...data, code: await nextCode(), verification: 'PENDING', createdById: user.id, members: { create: members }, residences: { create: { campId: input.campId, byId: user.id } } } });
   });
   await rescore(saved.id);
   await prisma.auditLog.create({ data: { userId: user.id, action: existing ? 'household.update' : `household.create.${source}`, entity: 'household', entityId: saved.id, data: { code: saved.code, members: members.length } } });
+  void learnFromHousehold(saved.id);
+  if (!existing && source === 'form') {
+    const camp = await prisma.camp.findUnique({ where: { id: input.campId }, select: { name: true } });
+    void notify(await campStaff(input.campId, user.id), { kind: 'household', title: `أسرة جديدة في ${camp?.name ?? 'المخيم'}`, body: `سجّل ${user.name} أسرة ${input.headName} (${members.length} أفراد) — بانتظار التحقق.`, link: `/households/${saved.id}` });
+  } else if (existing && existing.campId !== input.campId) {
+    const [from, to] = await Promise.all([prisma.camp.findUnique({ where: { id: existing.campId } }), prisma.camp.findUnique({ where: { id: input.campId } })]);
+    const who = new Set([...(await campStaff(existing.campId, user.id)), ...(await campStaff(input.campId, user.id))]);
+    void notify(who, { kind: 'household', title: 'انتقال أسرة بين المخيمات', body: `انتقلت أسرة ${input.headName} من ${from?.name ?? '—'} إلى ${to?.name ?? '—'}.`, link: `/households/${saved.id}` });
+  }
   return prisma.household.findUniqueOrThrow({ where: { id: saved.id } });
 }

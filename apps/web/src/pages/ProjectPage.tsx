@@ -1,14 +1,15 @@
 import { AID_LABEL, PROJECT_STAGES, STAGE_LABEL, type AidType, type ProjectStage } from '@iwaa/shared';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, Eye, HandCoins, Lock, Map as MapIcon, ShieldCheck, Star, Tent, Truck } from 'lucide-react';
+import { CircleCheck, HandCoins, Map as MapIcon, Star, Tent, Truck } from 'lucide-react';
 import { CircleMarker, Tooltip } from 'react-leaflet';
 import { Link, useNavigate, useParams } from 'react-router';
 import { AreaChart } from '../components/charts';
+import { Distribution } from '../components/distribution';
 import { BaseMap, FitTo } from '../components/maps';
-import { Card, ErrorBox, Glass, GlassKpi, Hero, Ico, Pill, Progress, Skeleton } from '../components/ui';
+import { Card, ErrorBox, Glass, GlassKpi, Hero, Progress, Skeleton } from '../components/ui';
 import { dateAr, get, N, pct } from '../lib/api';
 
-type Detail = { project: { id: number; name: string; stage: ProjectStage; aidType: AidType; org: string; donor: string; target: number; unit: string; budget: number; startsAt: string; endsAt: string; rules: { text: string; kind: 'BLOCK' | 'WARN' }[];
+type Detail = { project: { id: number; name: string; stage: ProjectStage; aidType: AidType; org: string; orgId: number; donor: string; target: number; unit: string; budget: number; startsAt: string; endsAt: string; rules: { text: string; kind: 'BLOCK' | 'WARN' }[];
   quotas: { campId: number; camp: string; latitude: number; longitude: number; quota: number; nominated: number; accepted: number; delivered: number }[]; daily: { day: string; count: number }[] } };
 
 export function ProjectPage() {
@@ -43,19 +44,15 @@ export function ProjectPage() {
         </Glass>
       </Hero>
 
-      <div className="grid g-21">
+      <div className="grid">
         <Card title="الحصص حسب المخيم" Icon={Tent} tone="violet" flush>
           <div className="scroll"><table><thead><tr><th>المخيم</th><th>الحصة</th><th>مرشحة</th><th>مقبولة</th><th>مسلّمة</th><th>التقدم</th></tr></thead><tbody>
             {p.quotas.map((x) => { const v = pct(delivering ? x.delivered : x.nominated, delivering ? x.accepted || x.quota : x.quota); return <tr key={x.campId} className="click" onClick={() => nav(`/camps/${x.campId}`)}><td><b>{x.camp}</b></td><td><b>{N(x.quota)}</b></td><td>{N(x.nominated)}</td><td>{N(x.accepted)}</td><td>{N(x.delivered)}</td><td style={{ minWidth: 150 }}><Progress value={v} /></td></tr>; })}
           </tbody></table></div>
         </Card>
-        <Card title="شروط الاستحقاق" Icon={ShieldCheck}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {p.rules.map((r) => <div key={r.text} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 14px', border: '1px solid var(--line)', borderRadius: 12, fontSize: 13.5 }}><Ico Icon={r.kind === 'BLOCK' ? Lock : Eye} tone={r.kind === 'BLOCK' ? 'rose' : 'amber'} size={15} small /><span style={{ flex: 1 }}>{r.text}</span><Pill tone={r.kind === 'BLOCK' ? 'rose' : 'amber'}>{r.kind === 'BLOCK' ? 'شرط مانع' : 'تنبيه'}</Pill></div>)}
-            <p className="muted" style={{ fontSize: 12, margin: 0 }}>تجاوز شرط مانع يتطلب سببًا مكتوبًا يظهر للمراجع.</p>
-          </div>
-        </Card>
       </div>
+
+      <Distribution projectId={p.id} stage={p.stage} orgId={p.orgId} quotas={p.quotas} />
 
       <div className="grid g-11">
         <Card title="التسليم اليومي" hint="عدد العمليات في كل يوم" Icon={Truck} tone="teal">

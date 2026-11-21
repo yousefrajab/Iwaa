@@ -42,7 +42,7 @@ export function ExplorePage() {
   const t = q.data?.totals;
   const toggleTheme = () => { const d = !dark; setDark(d); document.documentElement.classList.toggle('dark', d); try { localStorage.setItem('iwaa-theme', d ? 'dark' : 'light'); } catch { /* private mode */ } };
   // Staff who open the site land straight on the working (live) map; visitors stay on this public one.
-  if (!loading && user && !params.get('public')) return <Navigate to="/map" replace />;
+  if (!loading && user && !params.get('public')) return <Navigate to={user.role === 'DATA_ADMIN' ? '/registry' : '/map'} replace />;
 
   return (
     <div className="ex">

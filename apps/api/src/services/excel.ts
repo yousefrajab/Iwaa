@@ -69,7 +69,8 @@ export async function readTable(buf: Buffer, fileName: string): Promise<{ header
   }
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
-  const ws = wb.worksheets[0];
+  // The first sheet people see (templates keep a hidden sheet of drop-down values).
+  const ws = wb.worksheets.find((w) => w.state === 'visible') ?? wb.worksheets[0];
   if (!ws) return { headers: [], rows: [] };
   let headerRow = 1;
   // Skip a title row if the template's first row is a merged title.

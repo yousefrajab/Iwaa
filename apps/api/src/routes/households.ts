@@ -1,4 +1,4 @@
-import { LEVEL_RANGE, LEVELS, vulnerability } from '@iwaa/shared';
+import { AGE_GROUPS, ageOf, isLiving, LEVEL_RANGE, LEVELS, vulnerability } from '@iwaa/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
@@ -15,6 +15,7 @@ const listQuery = z.object({
   camp: z.coerce.number().int().optional(),
   verification: z.enum(['PENDING', 'VERIFIED']).optional(),
   stale: z.coerce.number().optional(),
+  incomplete: z.coerce.number().optional(),
   page: z.coerce.number().int().min(1).default(1),
 });
 
@@ -27,6 +28,7 @@ householdsRouter.get('/', async (req, res) => {
   const where: Prisma.HouseholdWhereInput = { campId: { in: q.camp && camps.includes(q.camp) ? [q.camp] : camps } };
   if (q.level) where.vulnerability = { gte: LEVEL_RANGE[q.level][0], lte: LEVEL_RANGE[q.level][1] };
   if (q.verification) where.verification = q.verification;
+  if (q.incomplete) where.incomplete = true;
   if (q.stale) where.OR = [{ lastAidAt: null }, { lastAidAt: { lt: new Date(Date.now() - 30 * 86400000) } }];
   if (q.q) {
     const term = q.q;
@@ -76,22 +78,28 @@ householdsRouter.get('/:id', async (req, res) => {
   const camps = await scopedCampIds(req.user!);
   const h = await prisma.household.findFirst({
     where: { id: Number(req.params.id), campId: { in: camps } },
-    include: { camp: { include: { org: true } }, members: { orderBy: { id: 'asc' } }, deliveries: { orderBy: { deliveredAt: 'desc' }, include: { project: { include: { donor: true } } } } },
+    include: {
+      camp: { include: { org: true } }, members: { orderBy: { id: 'asc' } }, createdBy: true,
+      residences: { include: { camp: true, by: true }, orderBy: { since: 'desc' } },
+      deliveries: { orderBy: { deliveredAt: 'desc' }, include: { project: { include: { donor: true } } } },
+    },
   });
   if (!h) throw notFound('هذه الأسرة غير موجودة أو خارج نطاق صلاحياتك.');
-  const year = new Date().getFullYear();
   const days = h.lastAidAt ? Math.floor((Date.now() - h.lastAidAt.getTime()) / 86400000) : null;
-  const v = vulnerability({ femaleHeaded: h.femaleHeaded, noIncome: h.noIncome, daysSinceAid: days, members: h.members.map((m) => ({ age: year - m.birthYear, disability: m.disability, chronic: m.chronic, pregnant: m.pregnant, orphan: m.orphan })) });
+  const v = vulnerability({ femaleHeaded: h.femaleHeaded, noIncome: h.noIncome, daysSinceAid: days, members: h.members.map((m) => ({ age: ageOf(m), lifeStatus: m.lifeStatus, disability: m.disability, injury: m.injury, chronic: m.chronic, pregnant: m.pregnant, orphan: m.orphan })) });
+  const ages = AGE_GROUPS.map(([label, lo, hi]) => ({ label, count: h.members.filter((m) => isLiving(m) && ageOf(m) >= lo && ageOf(m) <= hi).length }));
   const openProjects = await prisma.project.findMany({ where: { stage: 'DELIVERY', quotas: { some: { campId: h.campId } }, deliveries: { none: { householdId: h.id } } }, select: { id: true, name: true } });
   res.json({
     household: {
       id: h.id, code: h.code, headName: h.headName, nationalId: h.headNationalId, phone: h.phone, femaleHeaded: h.femaleHeaded, noIncome: h.noIncome,
       origin: h.origin, displacedOn: h.displacedOn, shelterUnit: h.shelterUnit, latitude: h.latitude, longitude: h.longitude, verification: h.verification,
-      lastAidAt: h.lastAidAt, createdAt: h.createdAt,
+      lastAidAt: h.lastAidAt, createdAt: h.createdAt, altPhone: h.altPhone, missing: (h.missing as string[] | null) ?? [], createdBy: h.createdBy?.name ?? null,
       camp: { id: h.camp.id, name: h.camp.name, boundary: h.camp.boundary, org: h.camp.org.name },
     },
     vulnerability: v,
-    members: h.members.map((m) => ({ id: m.id, name: m.name, sex: m.sex, age: year - m.birthYear, birthYear: m.birthYear, relation: m.relation, disability: m.disability, chronic: m.chronic, pregnant: m.pregnant, orphan: m.orphan })),
+    ages,
+    residences: h.residences.map((r) => ({ id: r.id, camp: r.camp.name, since: r.since, until: r.until, by: r.by?.name ?? null })),
+    members: h.members.map((m) => ({ id: m.id, name: m.name, sex: m.sex, age: ageOf(m), birthYear: m.birthYear, birthDate: m.birthDate, lifeStatus: m.lifeStatus, joinedOn: m.joinedOn, relation: m.relation, nationalId: m.nationalId, maritalStatus: m.maritalStatus, injury: m.injury, disability: m.disability, chronic: m.chronic, pregnant: m.pregnant, orphan: m.orphan })),
     deliveries: h.deliveries.map((d) => ({ id: d.id, at: d.deliveredAt, method: d.method, project: d.project.name, aidType: d.project.aidType, unit: d.project.unit, donor: d.project.donor.name })),
     openProjects,
   });
