@@ -958,7 +958,7 @@ tr.mine-row td { background: color-mix(in srgb, var(--pri-soft) 45%, transparent
 
 /* ── Family portal: nothing may push the page wider than the phone ── */
 .fam, .fam * { box-sizing: border-box; }
-.fam-wrap, .fam-sec, .fam-card, .fam-hero, .fam-item, .fam-post, .fam-form { min-width: 0; max-width: 100%; }
+.fam-wrap { min-width: 0; } .fam-sec, .fam-card, .fam-hero, .fam-item, .fam-post, .fam-form { min-width: 0; max-width: 100%; }
 .fam p, .fam b, .fam span, .fam small, .fam em, .fam h1, .fam h2 { overflow-wrap: anywhere; }
 .fam .inp, .fam select, .fam textarea { width: 100%; max-width: 100%; }
 .fam-item span { flex: 1 1 120px; }

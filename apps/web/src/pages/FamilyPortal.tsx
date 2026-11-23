@@ -2,8 +2,9 @@ import { REQUEST_KINDS, REQUEST_LABEL, type RequestKind } from '@iwaa/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, CircleCheck, ClipboardPen, Hourglass, KeyRound, LogOut, Megaphone, MessageCircleQuestion, Pin, Send, ShieldAlert, Truck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { ApiError, dateAr, get, post } from '../lib/api';
-import { Baby, HeartPulse, Users } from 'lucide-react';
+import { ArrowRight, Baby, HeartPulse, Users } from 'lucide-react';
 
 type Me = {
   mustChange: boolean; telegram?: boolean;
@@ -40,7 +41,7 @@ function Login({ onIn }: { onIn: () => void }) {
   const m = useMutation({ mutationFn: () => post('/family/login', { nationalId: nid, password: pw }), onSuccess: onIn });
   return (
     <div className="fam"><div className="fam-wrap">
-      <Brand />
+      <div className="fam-top"><Brand /><Link to="/" className="btn sm"><ArrowRight size={15} /> رجوع للموقع</Link></div>
       <h1>أهلًا بك</h1>
       <p className="muted">اطّلع على ملف أسرتك ومساعداتك وإعلانات مخيمك، وأرسل أي تحديث لمسؤول المخيم.</p>
       <form className="fam-card" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
@@ -49,6 +50,7 @@ function Login({ onIn }: { onIn: () => void }) {
         <button className="btn pri" disabled={m.isPending || nid.length !== 9 || !pw} style={{ height: 48, justifyContent: 'center' }}>{m.isPending ? 'جارٍ الدخول…' : 'دخول'}</button>
         {m.isError && <div role="alert" className="err-line">{(m.error as ApiError).message}</div>}
         <small className="muted">أول مرة؟ اطلب من مسؤول المخيم تفعيل بوابة أسرتك ليعطيك الرقم السري.</small>
+        <small className="muted">أنت موظف؟ <Link to="/login">تسجيل دخول الموظفين</Link></small>
       </form>
     </div></div>
   );
