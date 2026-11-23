@@ -8,6 +8,9 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   LIVE_DEMO: z.stringbool().default(false),
+  // The family portal's Telegram bot (create it with @BotFather). Without a token the bot is simply off.
+  TELEGRAM_BOT_TOKEN: z.string().optional(),
+  TELEGRAM_BOT_USERNAME: z.string().optional(),
 });
 
 const parsed = schema.safeParse(process.env);

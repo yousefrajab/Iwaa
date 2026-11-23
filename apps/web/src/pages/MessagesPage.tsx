@@ -1,20 +1,21 @@
 import { ROLE_LABEL, type Role } from '@iwaa/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Building2, Check, CheckCheck, Hash, MessageCirclePlus, Search, SendHorizontal, Shield, Tent, Users, X } from 'lucide-react';
+import { ArrowRight, ShieldAlert, Building2, Check, CheckCheck, Hash, MessageCirclePlus, MoreVertical, Pencil, Search, SendHorizontal, Shield, Tent, Trash2, Users, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { Avatar, cx } from '../components/ui';
 import { ago, get, post, timeAr } from '../lib/api';
 import { onChat, openChat } from '../lib/live';
 import { useSession } from '../lib/session';
 
-type Conv = { id: number; kind: 'platform' | 'org' | 'camp' | 'direct'; title: string; subtitle: string | null; unread: number; last: { body: string; at: string; sender: string; mine: boolean } | null };
-type Msg = { id: number; body: string; at: string; sender: { id: number; name: string; role: Role }; mine: boolean };
-type Thread = { conversation: { id: number; kind: Conv['kind']; title: string | null; members: number }; seenUpTo: string | null; messages: Msg[] };
-type Person = { id: number; name: string; role: Role; roleLabel: string; place: string };
+type Conv = { id: number; kind: 'platform' | 'org' | 'camp' | 'oversight' | 'direct'; title: string; subtitle: string | null; other?: { id: number; photo: string | null; online: boolean; lastSeenAt: string | null }; unread: number; last: { body: string; at: string; sender: string; mine: boolean } | null };
+type Msg = { id: number; body: string; at: string; edited?: boolean; deleted?: boolean; sender: { id: number; name: string; role: Role; photo?: string | null }; mine: boolean };
+type Thread = { conversation: { id: number; kind: Conv['kind']; title: string | null; members: number; online?: number }; seenUpTo: string | null; messages: Msg[] };
+type Person = { id: number; name: string; role: Role; roleLabel: string; place: string; photo?: string | null; online?: boolean };
+const call = (method: string, path: string, body?: unknown) => fetch(`/api/v1${path}`, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error ?? 'تعذّر التنفيذ'); return d; });
 
-const KIND_ICON = { platform: Shield, org: Building2, camp: Tent, direct: Users } as const;
-const KIND_LABEL = { platform: 'قناة الإدارة', org: 'قناة المؤسسة', camp: 'قناة المخيم', direct: 'محادثة مباشرة' } as const;
+const KIND_ICON: Record<string, typeof Shield> = { platform: Shield, org: Building2, camp: Tent, oversight: ShieldAlert, direct: Users };
+const KIND_LABEL: Record<string, string> = { platform: 'قناة الإدارة', org: 'قناة المؤسسة', camp: 'قناة المخيم', oversight: 'قناة الرقابة', direct: 'محادثة مباشرة' };
 
 const dayLabel = (d: string) => {
   const t = new Date(d), now = new Date();
@@ -37,7 +38,7 @@ export function MessagesPage() {
   const open = (id: number) => setParams(id ? { c: String(id) } : {}, { replace: !!active });
 
   return (
-    <div className={cx('chat', active && 'has-thread')}>
+    <div className={cx('chat', active > 0 && 'has-thread')}>
       <aside className="chat-list">
         <div className="chat-list-h">
           <h1>المحادثات</h1>
@@ -50,10 +51,10 @@ export function MessagesPage() {
         <div className="chat-items">
           {list.isLoading && <div className="empty">جارٍ التحميل…</div>}
           {shown.map((c) => {
-            const Icon = KIND_ICON[c.kind];
+            const Icon = KIND_ICON[c.kind] ?? Hash;
             return (
               <button key={c.id} className={cx('chat-item', c.id === active && 'on', c.unread > 0 && 'unread')} onClick={() => open(c.id)}>
-                {c.kind === 'direct' ? <Avatar name={c.title} small={false} /> : <span className={cx('ch-ico', c.kind)}><Icon size={18} /></span>}
+                {c.kind === 'direct' ? <Avatar name={c.title} photo={c.other?.photo} online={!!c.other?.online} small={false} /> : <span className={cx('ch-ico', c.kind)}><Icon size={18} /></span>}
                 <span className="ci-b">
                   <span className="ci-t"><b>{c.title}</b>{c.last && <time>{ago(c.last.at)}</time>}</span>
                   <span className="ci-s">
@@ -88,6 +89,8 @@ function ThreadView({ id, me, back }: { id: number; me: number; back: () => void
   const q = useQuery({ queryKey: key, queryFn: () => get<Thread>(`/chat/conversations/${id}/messages`) });
   const conv = (qc.getQueryData<{ conversations: Conv[] }>(['chat', 'list'])?.conversations ?? []).find((c) => c.id === id);
   const [text, setText] = useState('');
+  const [editing, setEditing] = useState<Msg | null>(null);
+  const [menu, setMenu] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const markRead = useMemo(() => { let t: number | undefined; return () => { window.clearTimeout(t); t = window.setTimeout(() => void post(`/chat/conversations/${id}/read`).then(() => qc.invalidateQueries({ queryKey: ['chat', 'list'] })), 400); }; }, [id, qc]);
@@ -99,8 +102,10 @@ function ThreadView({ id, me, back }: { id: number; me: number; back: () => void
     markRead();
     const off = onChat((e) => {
       if (e.conversationId !== id) return;
+      if (e.type === 'message-edit') { qc.setQueryData<Thread>(key, (t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === e.id ? { ...x, body: e.body, edited: true } : x)) } : t)); return; }
+      if (e.type === 'message-delete') { qc.setQueryData<Thread>(key, (t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === e.id ? { ...x, body: '', deleted: true } : x)) } : t)); return; }
       if (e.type === 'read') { if (e.userId !== me) qc.setQueryData<Thread>(key, (t) => (t ? { ...t, seenUpTo: e.at } : t)); return; }
-      append({ id: e.id, body: e.body, at: e.at, sender: { id: e.senderId, name: e.senderName, role: e.senderRole as Role }, mine: e.senderId === me });
+      append({ id: e.id, body: e.body, at: e.at, sender: { id: e.senderId, name: e.senderName, role: e.senderRole as Role, photo: null }, mine: e.senderId === me });
       if (e.senderId !== me && !document.hidden) markRead();
     });
     const vis = () => { if (!document.hidden) markRead(); };
@@ -117,13 +122,27 @@ function ThreadView({ id, me, back }: { id: number; me: number; back: () => void
     mutationFn: (body: string) => post<{ message: Msg }>(`/chat/conversations/${id}/messages`, { body }),
     onSuccess: (r) => { append(r.message); void qc.invalidateQueries({ queryKey: ['chat', 'list'] }); },
   });
-  const submit = () => { const b = text.trim(); if (!b || send.isPending) return; setText(''); send.mutate(b); };
+  const edit = useMutation({
+    mutationFn: (v: { id: number; body: string }) => call('PATCH', `/chat/messages/${v.id}`, { body: v.body }),
+    onSuccess: (_r, v) => { qc.setQueryData<Thread>(key, (t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === v.id ? { ...x, body: v.body, edited: true } : x)) } : t)); setEditing(null); setText(''); void qc.invalidateQueries({ queryKey: ['chat', 'list'] }); },
+  });
+  const del = useMutation({
+    mutationFn: (mid: number) => call('DELETE', `/chat/messages/${mid}`),
+    onSuccess: (_r, mid) => { qc.setQueryData<Thread>(key, (t) => (t ? { ...t, messages: t.messages.map((x) => (x.id === mid ? { ...x, body: '', deleted: true } : x)) } : t)); void qc.invalidateQueries({ queryKey: ['chat', 'list'] }); },
+  });
+  const clear = useMutation({ mutationFn: () => call('POST', `/chat/conversations/${id}/clear`), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['chat', 'list'] }); back(); } });
+  const submit = () => {
+    const b = text.trim();
+    if (!b || send.isPending || edit.isPending) return;
+    if (editing) { edit.mutate({ id: editing.id, body: b }); return; }
+    setText(''); send.mutate(b);
+  };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } };
 
   const t = q.data;
   const kind = t?.conversation.kind ?? conv?.kind ?? 'direct';
   const title = conv?.title ?? t?.conversation.title ?? '…';
-  const Icon = KIND_ICON[kind];
+  const Icon = KIND_ICON[kind] ?? Hash;
   const seen = t?.seenUpTo ? new Date(t.seenUpTo).getTime() : 0;
 
   let lastDay = '';
@@ -131,11 +150,14 @@ function ThreadView({ id, me, back }: { id: number; me: number; back: () => void
     <>
       <header className="thread-h">
         <button className="ib back" onClick={back} aria-label="رجوع"><ArrowRight size={19} /></button>
-        {kind === 'direct' ? <Avatar name={title} small={false} /> : <span className={cx('ch-ico', kind)}><Icon size={18} /></span>}
-        <div style={{ minWidth: 0 }}>
-          <b>{title}</b>
-          <small>{kind === 'direct' ? conv?.subtitle ?? KIND_LABEL.direct : `${KIND_LABEL[kind]} · ${t?.conversation.members ?? '…'} عضوًا`}</small>
+        {kind === 'direct' ? <Avatar name={title} photo={conv?.other?.photo} online={!!conv?.other?.online} small={false} /> : <span className={cx('ch-ico', kind)}><Icon size={18} /></span>}
+        <div style={{ minWidth: 0, flex: 1 }}>
+          {kind === 'direct' && conv?.other ? <Link to={`/profile/${conv.other.id}`} className="th-name"><b>{title}</b></Link> : <b>{title}</b>}
+          <small>{kind === 'direct'
+            ? (conv?.other?.online ? <span className="on-t">● نشط الآن</span> : conv?.other?.lastSeenAt ? `آخر ظهور ${ago(conv.other.lastSeenAt)}` : conv?.subtitle ?? KIND_LABEL.direct)
+            : `${KIND_LABEL[kind]} · ${t?.conversation.members ?? '…'} عضوًا${t?.conversation.online ? ` · ${t.conversation.online} نشطون الآن` : ''}`}</small>
         </div>
+        <button className="ib" title={kind === 'direct' ? 'حذف المحادثة' : 'مسح سجل المحادثة عندي'} aria-label="حذف المحادثة" onClick={() => { if (confirm(kind === 'direct' ? 'حذف هذه المحادثة من عندك؟ يبقى الطرف الآخر محتفظًا برسائله.' : 'مسح سجل هذه القناة من عندك فقط؟ لا يتأثر بقية الأعضاء.')) clear.mutate(); }}><Trash2 size={17} /></button>
       </header>
       <div className="thread-body" ref={scroller}>
         {q.isLoading && <div className="empty">جارٍ التحميل…</div>}
@@ -149,22 +171,29 @@ function ThreadView({ id, me, back }: { id: number; me: number; back: () => void
             <div key={m.id} style={{ display: 'contents' }}>
               {sep && <div className="day-sep"><span>{day}</span></div>}
               <div className={cx('msg', m.mine ? 'mine' : 'theirs', grouped && 'grouped')}>
-                {!m.mine && kind !== 'direct' && !grouped && <Avatar name={m.sender.name} />}
+                {!m.mine && kind !== 'direct' && !grouped && <Avatar name={m.sender.name} photo={m.sender.photo} />}
                 <div className="bubble">
                   {!m.mine && kind !== 'direct' && !grouped && <span className="who">{m.sender.name}{m.sender.role && ROLE_LABEL[m.sender.role] && <i> · {ROLE_LABEL[m.sender.role]}</i>}</span>}
-                  <p>{m.body}</p>
-                  <span className="meta">{timeAr(m.at)}{m.mine && kind === 'direct' && (seen >= new Date(m.at).getTime() ? <CheckCheck size={14} className="seen" /> : <Check size={14} />)}</span>
+                  {m.deleted ? <p className="msg-del">🚫 تم حذف هذه الرسالة</p> : <p>{m.body}</p>}
+                  {m.mine && !m.deleted && (
+                    <span className="msg-menu">
+                      <button type="button" className="ib sm" aria-label="خيارات الرسالة" onClick={() => setMenu(menu === m.id ? null : m.id)}><MoreVertical size={14} /></button>
+                      {menu === m.id && <span className="msg-pop"><button type="button" onClick={() => { setEditing(m); setText(m.body); setMenu(null); box.current?.focus(); }}><Pencil size={13} /> تعديل</button><button type="button" onClick={() => { setMenu(null); if (confirm('حذف هذه الرسالة للجميع؟')) del.mutate(m.id); }}><Trash2 size={13} /> حذف</button></span>}
+                    </span>
+                  )}
+                  <span className="meta">{m.edited && !m.deleted ? 'معدّلة · ' : ''}{timeAr(m.at)}{m.mine && kind === 'direct' && (seen >= new Date(m.at).getTime() ? <CheckCheck size={14} className="seen" /> : <Check size={14} />)}</span>
                 </div>
               </div>
             </div>
           );
         })}
       </div>
+      {editing && <div className="editing-bar"><Pencil size={14} /> تعديل الرسالة <button type="button" className="ib sm" onClick={() => { setEditing(null); setText(''); }} aria-label="إلغاء التعديل"><X size={14} /></button></div>}
       <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-        <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} placeholder="اكتب رسالة…" title="Enter للإرسال، Shift+Enter لسطر جديد" maxLength={4000} />
+        <textarea ref={box} rows={1} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape' && editing) { setEditing(null); setText(''); } else onKey(e); }} placeholder={editing ? 'عدّل رسالتك…' : 'اكتب رسالة…'} title="Enter للإرسال، Shift+Enter لسطر جديد" maxLength={4000} />
         <button className="send" disabled={!text.trim() || send.isPending} aria-label="إرسال"><SendHorizontal size={19} /></button>
       </form>
-      {send.isError && <div className="err-line">{(send.error as Error).message}</div>}
+      {(send.isError || edit.isError || del.isError) && <div className="err-line">{((send.error ?? edit.error ?? del.error) as Error).message}</div>}
     </>
   );
 }
@@ -183,7 +212,7 @@ function PeoplePicker({ close, opened }: { close: () => void; opened: (id: numbe
           {q.isLoading && <div className="empty">جارٍ التحميل…</div>}
           {people.map((p) => (
             <button key={p.id} className="chat-item" disabled={start.isPending} onClick={() => start.mutate(p.id)}>
-              <Avatar name={p.name} small={false} />
+              <Avatar name={p.name} photo={p.photo} online={!!p.online} small={false} />
               <span className="ci-b"><span className="ci-t"><b>{p.name}</b></span><span className="ci-s"><small>{p.roleLabel} · {p.place}</small></span></span>
             </button>
           ))}

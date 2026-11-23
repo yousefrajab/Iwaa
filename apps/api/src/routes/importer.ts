@@ -6,6 +6,7 @@ import { allow, campScope, type SessionUser } from '../lib/auth.ts';
 import { HttpError } from '../lib/errors.ts';
 import { addSheet, newWorkbook, readTable, sendWorkbook, type Col } from '../services/excel.ts';
 import { saveHousehold } from '../services/households.ts';
+import { campMonitors } from '../services/geo.ts';
 import { campStaff, notify } from '../services/notify.ts';
 
 /**
@@ -241,7 +242,13 @@ importRouter.post('/import/commit', big, allow('households.import'), async (req,
   await prisma.importBatch.create({ data: { userId: req.user!.id, campId: r.campId, fileName: r.fileName, format: r.layout, households: r.households.length, created, updated, skipped, failed } });
   if (created + updated && r.campId) {
     const camp = await prisma.camp.findUnique({ where: { id: r.campId }, select: { name: true } });
-    void notify(await campStaff(r.campId, req.user!.id), { kind: 'import', title: `استيراد ملف في ${camp?.name ?? 'المخيم'}`, body: `استورد ${req.user!.name} الملف «${r.fileName}»: ${created} أسرة جديدة، ${updated} محدّثة${failed.length ? `، ${failed.length} لم تُحفظ` : ''}.`, link: '/data' });
+    if (created) void notify(await campMonitors(r.campId), { campId: r.campId, kind: 'import', title: `${created} أسرة جديدة بانتظار الاعتماد`, body: `استوردها ${req.user!.name} في ${(await prisma.camp.findUnique({ where: { id: r.campId }, select: { name: true } }))?.name ?? 'المخيم'}.`, link: '/oversight?tab=families' });
+    void notify(await campStaff(r.campId, req.user!.id), { campId: r.campId, kind: 'import', title: `استيراد ملف في ${camp?.name ?? 'المخيم'}`, body: `استورد ${req.user!.name} الملف «${r.fileName}»: ${created} أسرة جديدة، ${updated} محدّثة${failed.length ? `، ${failed.length} لم تُحفظ` : ''}.`, link: '/data' });
+  }
+  if (incomplete && r.campId) {
+    // Whoever imported (and the camp's data entry) can open the incomplete families straight away.
+    const who = new Set([req.user!.id, ...(await prisma.user.findMany({ where: { active: true, campId: r.campId, role: 'DATA_ADMIN' }, select: { id: true } })).map((u) => u.id)]);
+    void notify(who, { campId: r.campId, kind: 'household', title: `${incomplete} أسرة مستوردة ببيانات ناقصة`, body: 'اضغط لفتح قائمة الأسر الناقصة واستكمال كل أسرة.', link: `/households?camp=${r.campId}&incomplete=1` });
   }
   void notify([req.user!.id], { kind: 'import', title: 'اكتمل الاستيراد ✓', body: `${created} جديدة · ${updated} محدّثة · ${skipped} متجاوزة${incomplete ? ` · ${incomplete} ناقصة البيانات` : ''}`, link: '/data' });
   res.json({ created, updated, skipped, incomplete, failed });

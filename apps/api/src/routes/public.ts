@@ -48,11 +48,11 @@ publicRouter.get('/camps/:id', async (req, res) => {
       SELECT SUM(p.sex = 'M') males, SUM(p.sex = 'F') females, SUM(${year} - p.birthYear < 5) under5, SUM(${year} - p.birthYear < 18) children,
         SUM(${year} - p.birthYear >= 60) elderly, SUM(p.disability IS NOT NULL) disability, SUM(p.chronic IS NOT NULL) chronic,
         SUM(p.pregnant) pregnant, SUM(p.orphan) orphan, SUM(${year} - p.birthYear < 2) infants
-      FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId = ${id}`,
+      FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId = ${id} AND h.deletedAt IS NULL`,
     prisma.$queryRaw<{ femaleHeaded: bigint; noIncome: bigint; high: bigint; medium: bigint; low: bigint }[]>`
       SELECT SUM(femaleHeaded) femaleHeaded, SUM(noIncome) noIncome, SUM(vulnerability BETWEEN 50 AND 69) high,
         SUM(vulnerability BETWEEN 30 AND 49) medium, SUM(vulnerability < 30) low
-      FROM Household WHERE campId = ${id}`,
+      FROM Household WHERE campId = ${id} AND deletedAt IS NULL`,
     prisma.household.count({ where: { campId: id, OR: [{ lastAidAt: null }, { lastAidAt: { lt: since30 } }] } }),
     prisma.$queryRaw<{ aidType: string; n: bigint }[]>`
       SELECT p.aidType, COUNT(*) n FROM Delivery d JOIN Project p ON p.id = d.projectId

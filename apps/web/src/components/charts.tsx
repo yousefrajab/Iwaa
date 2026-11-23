@@ -75,7 +75,7 @@ export function Ring({ value, label, ok, size = 96 }: { value: number; label: st
 }
 
 export function BigRing({ done, total }: { done: number; total: number }) {
-  const p = total ? done / total : 0, r = 70, C = 2 * Math.PI * r;
+  const p = total ? Math.min(1, done / total) : 0, r = 70, C = 2 * Math.PI * r;
   return (
     <svg viewBox="0 0 170 170" style={{ width: 170, height: 170, flex: 'none' }} role="img" aria-label="نسبة التسليم">
       <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="var(--teal)" /><stop offset="1" stopColor="var(--pri)" /></linearGradient></defs>

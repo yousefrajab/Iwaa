@@ -6,7 +6,9 @@ import type { Prisma } from '../generated/prisma/client.ts';
 import { allow, scopedCampIds, type SessionUser } from '../lib/auth.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
 import { criteriaOf, eligibleIn, intlPhone, nominate, noticeText, syncQuota } from '../services/aid.ts';
+import { photoUrl } from '../lib/photos.ts';
 import { recordDelivery } from '../services/delivery.ts';
+import { findByCodeOrId } from '../services/households.ts';
 import { addSheet, newWorkbook, sendWorkbook } from '../services/excel.ts';
 import { notify } from '../services/notify.ts';
 
@@ -16,7 +18,10 @@ import { notify } from '../services/notify.ts';
  */
 export const aidRouter = Router();
 
-const canEditProject = (u: SessionUser, orgId: number) => u.role === 'PLATFORM_ADMIN' || (u.role === 'ORG_ADMIN' && u.orgId === orgId);
+type Editable = { orgId: number; createdById: number | null; initiative: boolean; campId: number | null };
+/** Who runs a project: the platform, its organization, the supervisor who announced it, or (for a camp's own initiative) that camp's manager. */
+export const canEditProject = (u: SessionUser, p: Editable) =>
+  u.role === 'PLATFORM_ADMIN' || (u.role === 'ORG_ADMIN' && u.orgId === p.orgId) || (!!p.createdById && p.createdById === u.id) || (p.initiative && u.role === 'CAMP_MANAGER' && u.campId === p.campId);
 
 /** The project, if it reaches one of the user's camps; and which of its camps the user may work on. */
 async function load(u: SessionUser, id: number, campId?: number) {
@@ -29,16 +34,23 @@ async function load(u: SessionUser, id: number, campId?: number) {
 }
 const campQ = z.object({ camp: z.coerce.number().int().optional() });
 
+/** An announced project's list is locked for the camp once submitted or approved. */
+async function lockCheck(u: SessionUser, p: Editable & { id: number; announced: boolean }, campId: number) {
+  if (!p.announced || canEditProject(u, p)) return;
+  const q = await prisma.projectQuota.findUnique({ where: { projectId_campId: { projectId: p.id, campId } } });
+  if (q && (q.stage === 'SUBMITTED' || q.stage === 'APPROVED')) throw new HttpError(409, q.stage === 'APPROVED' ? 'اعتُمد كشف المخيم ولا يمكن تعديله.' : 'رُفع الكشف للاعتماد؛ لا تعديل حتى يراجعه الناشر.');
+}
+
 // ── Rules ──
 
 aidRouter.get('/:id/criteria', async (req, res) => {
   const { p } = await load(req.user!, Number(req.params.id));
-  res.json({ criteria: criteriaOf(p), editable: canEditProject(req.user!, p.orgId) });
+  res.json({ criteria: criteriaOf(p), editable: canEditProject(req.user!, p) });
 });
 
 aidRouter.put('/:id/criteria', allow('aid.manage'), async (req, res) => {
   const { p } = await load(req.user!, Number(req.params.id));
-  if (!canEditProject(req.user!, p.orgId)) throw new HttpError(403, 'تعديل شروط المشروع لمؤسسته فقط.');
+  if (!canEditProject(req.user!, p)) throw new HttpError(403, 'تعديل شروط المشروع لمؤسسته فقط.');
   const c = criteriaSchema.parse(req.body);
   await prisma.project.update({ where: { id: p.id }, data: { criteria: c } });
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'project.criteria', entity: 'project', entityId: p.id, data: c } });
@@ -55,8 +67,12 @@ aidRouter.post('/:id/preview', allow('aid.manage'), async (req, res) => {
 
 aidRouter.post('/:id/stage', allow('aid.manage'), async (req, res) => {
   const { p } = await load(req.user!, Number(req.params.id));
-  if (!canEditProject(req.user!, p.orgId)) throw new HttpError(403, 'تغيير مرحلة المشروع لمؤسسته فقط.');
+  if (!canEditProject(req.user!, p)) throw new HttpError(403, 'تغيير مرحلة المشروع لمؤسسته فقط.');
   const { stage } = z.object({ stage: z.enum(PROJECT_STAGES) }).parse(req.body);
+  if (stage === 'DELIVERY' && p.announced) {
+    const waiting = p.quotas.filter((q) => q.quota > 0 && q.stage !== 'APPROVED');
+    if (waiting.length) throw new HttpError(409, `لم تُعتمد كشوف: ${waiting.map((q) => q.camp.name).join('، ')}. اعتمد كل الكشوف أو صفّر حصة المخيم الذي لن يشارك.`);
+  }
   await prisma.project.update({ where: { id: p.id }, data: { stage } });
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'project.stage', entity: 'project', entityId: p.id, data: { from: p.stage, to: stage } } });
   // The camp teams learn that delivery can start.
@@ -73,7 +89,9 @@ aidRouter.post('/:id/nominate', allow('aid.manage'), async (req, res) => {
   const { campId } = z.object({ campId: z.number().int() }).parse(req.body);
   const { p } = await load(req.user!, Number(req.params.id), campId);
   if (!['NOMINATION', 'REVIEW'].includes(p.stage)) throw new HttpError(409, `الترشيح متاح في مرحلتي الترشيح والمراجعة فقط (المشروع الآن في «${STAGE_LABEL[p.stage]}»).`);
+  await lockCheck(req.user!, p, campId);
   const r = await nominate(p, campId, req.user!.id);
+  if (p.announced) await prisma.projectQuota.updateMany({ where: { projectId: p.id, campId, stage: { in: ['PENDING', 'RETURNED'] } }, data: { stage: 'PREPARING' } });
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'project.nominate', entity: 'project', entityId: p.id, data: { campId, nominated: r.nominated } } });
   res.json(r);
 });
@@ -106,6 +124,7 @@ aidRouter.get('/:id/nominations', async (req, res) => {
 aidRouter.post('/:id/nominations/approve', allow('aid.manage'), async (req, res) => {
   const { campId, ids } = z.object({ campId: z.number().int(), ids: z.array(z.number().int()).max(5000).optional() }).parse(req.body);
   const { p } = await load(req.user!, Number(req.params.id), campId);
+  if (p.announced && req.user!.role === 'CAMP_MANAGER') throw new HttpError(403, 'اعتماد الأسماء لناشر الإعلان: ارفع الكشف من زر «رفع الأسماء للاعتماد».');
   const r = await prisma.nomination.updateMany({ where: { projectId: p.id, campId, status: 'NOMINATED', ...(ids ? { id: { in: ids } } : {}) }, data: { status: 'APPROVED', byId: req.user!.id } });
   await syncQuota(p.id, campId);
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'project.approve', entity: 'project', entityId: p.id, data: { campId, count: r.count } } });
@@ -115,7 +134,8 @@ aidRouter.post('/:id/nominations/approve', allow('aid.manage'), async (req, res)
 for (const action of ['exclude', 'restore'] as const) aidRouter.post(`/:id/nominations/:nid/${action}`, allow('aid.manage'), async (req, res) => {
   const n = await prisma.nomination.findUnique({ where: { id: Number(req.params.nid) } });
   if (!n || n.projectId !== Number(req.params.id)) throw notFound('غير موجود في الكشف.');
-  await load(req.user!, n.projectId, n.campId);
+  const lp = await load(req.user!, n.projectId, n.campId);
+  await lockCheck(req.user!, lp.p, n.campId);
   if (n.status === 'DELIVERED') throw new HttpError(409, 'استلمت هذه الأسرة فعلًا؛ لا يمكن تعديل حالتها.');
   const exclude = action === 'exclude';
   const { note } = z.object({ note: z.string().trim().max(300).optional() }).parse(req.body);
@@ -131,6 +151,7 @@ aidRouter.post('/:id/nominations/add', allow('aid.manage'), async (req, res) => 
   const h = await prisma.household.findUnique({ where: { code } });
   if (!h) throw notFound(`لا توجد أسرة بالرمز ${code}.`);
   const { p } = await load(req.user!, Number(req.params.id), h.campId);
+  await lockCheck(req.user!, p, h.campId);
   if (await prisma.nomination.findUnique({ where: { projectId_householdId: { projectId: p.id, householdId: h.id } } })) throw new HttpError(409, 'هذه الأسرة موجودة في الكشف.');
   const { candidates, funnel } = await eligibleIn(p, h.campId, criteriaOf(p));
   const ok = candidates.find((x) => x.householdId === h.id);
@@ -278,4 +299,40 @@ aidRouter.post('/deliveries/batch', allow('deliveries.record'), async (req, res)
     } catch (e) { results.push({ clientId: it.clientId, ok: false, error: (e as Error).message }); }
   }
   res.json({ results });
+});
+
+/**
+ * Before handing over: who this code is and whether they may receive this project's parcel — without
+ * recording anything. The field agent sees the family and confirms (or not).
+ */
+aidRouter.get('/:id/check', allow('deliveries.record'), async (req, res) => {
+  const { code: typed } = z.object({ code: z.string().trim().toUpperCase().regex(/^(IW-\d{4,6}|\d{9})$/, 'اكتب رقم الهوية (9 أرقام) أو رمز الأسرة') }).parse(req.query);
+  const code = (await findByCodeOrId(typed))?.code ?? typed;
+  const { p } = await load(req.user!, Number(req.params.id));
+  const camps = await scopedCampIds(req.user!);
+  const h = await prisma.household.findUnique({ where: { code }, include: { camp: { select: { name: true } }, section: { select: { name: true, color: true } } } });
+  if (!h) throw notFound(`لا توجد أسرة بالرمز ${code}.`);
+  // The faces on file (head first), so the person at hand can be recognised.
+  const faces = (await prisma.person.findMany({ where: { householdId: h.id, photoAt: { not: null } }, select: { id: true, name: true, relation: true, photoAt: true }, orderBy: { id: 'asc' }, take: 8 })).sort((a, b) => Number(b.relation === 'رب الأسرة') - Number(a.relation === 'رب الأسرة')).map((x) => ({ name: x.name, relation: x.relation, photo: photoUrl('person', x.id, x.photoAt) }));
+  const family = { id: h.id, code: h.code, headName: h.headName, size: h.size, camp: h.camp.name, section: h.section, shelterUnit: h.shelterUnit, residesInCamp: h.residesInCamp, faces };
+  const reply = (status: string, message: string, extra: object = {}) => res.json({ status, ok: status === 'ok', message, family, project: { id: p.id, name: p.name, unit: p.unit, aidType: p.aidType }, ...extra });
+  if (h.deletedAt) return reply('deleted', 'الأسرة في المحذوفات ولا تستلم مساعدات.');
+  if (h.verification === 'REJECTED') return reply('rejected', `الأسرة مرفوضة من الرقابة (${h.verifyNote ?? 'بدون سبب'}) ولا تستلم مساعدات حتى تُصحَّح وتُعتمد.`);
+  if (!camps.includes(h.campId)) return reply('out_of_scope', `الأسرة مسجّلة في ${h.camp.name}، خارج مخيمك.`);
+  if (p.stage !== 'DELIVERY') return reply('closed', 'هذا المشروع ليس في مرحلة التسليم.');
+  if (!p.quotas.some((q) => q.campId === h.campId)) return reply('no_quota', `${h.camp.name} ليس ضمن حصص هذا المشروع.`);
+  const done = await prisma.delivery.findUnique({ where: { projectId_householdId: { projectId: p.id, householdId: h.id } }, include: { agent: { select: { name: true } } } });
+  if (done) return reply('delivered', `استلمت هذه الأسرة ${p.unit} هذا المشروع في ${done.deliveredAt.toLocaleDateString('ar-EG-u-nu-latn', { day: 'numeric', month: 'long' })}${done.agent ? ` (${done.agent.name})` : ''}.`, { deliveredAt: done.deliveredAt });
+  const listed = await prisma.nomination.count({ where: { projectId: p.id, campId: h.campId } });
+  const share = p.quotas.find((q) => q.campId === h.campId)!;
+  const limit = listed ? share.accepted : share.quota;
+  if (limit && (await prisma.delivery.count({ where: { projectId: p.id, campId: h.campId } })) >= limit) return reply('quota_full', `اكتملت حصة ${h.camp.name} من هذا المشروع.`);
+  if (listed) {
+    const n = await prisma.nomination.findUnique({ where: { projectId_householdId: { projectId: p.id, householdId: h.id } } });
+    if (!n || n.status === 'EXCLUDED') return reply('not_listed', 'الأسرة ليست في كشف المستفيدين المعتمد لهذا المشروع.');
+    if (n.status === 'NOMINATED') return reply('not_approved', 'الأسرة مرشحة ولم يُعتمد ترشيحها بعد.');
+    return reply('ok', 'مستحقة — في الكشف المعتمد.', { slotAt: n.slotAt });
+  }
+  if (h.verification !== 'VERIFIED') return reply('not_verified', 'الأسرة غير معتمدة من الرقابة بعد.');
+  return reply('ok', 'مستحقة.');
 });

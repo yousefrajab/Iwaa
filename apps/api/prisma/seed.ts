@@ -7,6 +7,7 @@ import { deriveFamily, isLiving, missingFields, vulnerability } from '@iwaa/shar
 import { hashPassword } from '../src/lib/auth.ts';
 import { prisma } from '../src/db.ts';
 import { rebuildCivilRegistry } from '../src/services/civil.ts';
+import { seedCampOps } from '../src/services/demo-camps.ts';
 import type { AidType, CampType, ProjectStage } from '../src/generated/prisma/client.ts';
 
 let seed = 20261120;
@@ -76,6 +77,11 @@ async function main() {
   await prisma.person.deleteMany();
   await prisma.household.deleteMany();
   await prisma.conversation.deleteMany();
+  await prisma.campTransaction.deleteMany();
+  await prisma.aidIntake.deleteMany();
+  await prisma.nomination.deleteMany();
+  await prisma.complaint.deleteMany();
+  await prisma.oversightReport.deleteMany();
   await prisma.user.deleteMany();
   await prisma.camp.deleteMany();
   await prisma.region.deleteMany();
@@ -268,7 +274,9 @@ async function main() {
   for (let i = 0; i < rows.length; i += 4000) await prisma.delivery.createMany({ data: rows.slice(i, i + 4000), skipDuplicates: true });
   console.log(`  ${rows.length} deliveries in ${projects.length} projects`);
   console.log(`  ${await rebuildCivilRegistry()} people in the civil registry`);
+  console.log('  camp ops', await seedCampOps());
   console.log('Done. Sign in with admin@iwaa.test / Iwaa@2026');
 }
 
 main().then(() => prisma.$disconnect()).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });
+// Demo supervisors: run prisma/upgrade-supervisors.ts after seeding (م. هاني: أول 4 مخيمات، م. دعاء: التالية).

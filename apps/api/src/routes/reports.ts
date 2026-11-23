@@ -25,25 +25,25 @@ async function build(user: Parameters<typeof campScope>[0], raw: unknown) {
     prisma.$queryRaw<{ band: string; sex: string; n: bigint }[]>`
       SELECT CASE WHEN ${year} - p.birthYear < 5 THEN '0–4' WHEN ${year} - p.birthYear < 12 THEN '5–11' WHEN ${year} - p.birthYear < 18 THEN '12–17'
         WHEN ${year} - p.birthYear < 60 THEN '18–59' ELSE '60+' END band, p.sex, COUNT(*) n
-      FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId IN (${Prisma.join(ids)}) GROUP BY band, p.sex`,
+      FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId IN (${Prisma.join(ids)}) AND h.deletedAt IS NULL GROUP BY band, p.sex`,
     prisma.$queryRaw<{ disability: bigint; chronic: bigint; pregnant: bigint; orphan: bigint; infants: bigint; fh: bigint; ni: bigint }[]>`
       SELECT SUM(p.disability IS NOT NULL) disability, SUM(p.chronic IS NOT NULL) chronic, SUM(p.pregnant) pregnant, SUM(p.orphan) orphan, SUM(${year} - p.birthYear < 2) infants,
-        (SELECT SUM(femaleHeaded) FROM Household WHERE campId IN (${Prisma.join(ids)})) fh, (SELECT SUM(noIncome) FROM Household WHERE campId IN (${Prisma.join(ids)})) ni
-      FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId IN (${Prisma.join(ids)})`,
+        (SELECT SUM(femaleHeaded) FROM Household WHERE campId IN (${Prisma.join(ids)}) AND deletedAt IS NULL) fh, (SELECT SUM(noIncome) FROM Household WHERE campId IN (${Prisma.join(ids)}) AND deletedAt IS NULL) ni
+      FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId IN (${Prisma.join(ids)}) AND h.deletedAt IS NULL`,
     Promise.all(LEVELS.map((l) => prisma.household.count({ where: { campId: { in: ids }, vulnerability: { gte: LEVEL_RANGE[l][0], lte: LEVEL_RANGE[l][1] } } }))),
-    prisma.$queryRaw<{ b: number; n: bigint }[]>`SELECT LEAST(9, FLOOR(vulnerability / 10)) b, COUNT(*) n FROM Household WHERE campId IN (${Prisma.join(ids)}) GROUP BY b`,
+    prisma.$queryRaw<{ b: number; n: bigint }[]>`SELECT LEAST(9, FLOOR(vulnerability / 10)) b, COUNT(*) n FROM Household WHERE campId IN (${Prisma.join(ids)}) AND deletedAt IS NULL GROUP BY b`,
     prisma.$queryRaw<{ ym: string; n: bigint; hh: bigint }[]>`
       SELECT DATE_FORMAT(deliveredAt, '%Y-%m') ym, COUNT(*) n, COUNT(DISTINCT householdId) hh FROM Delivery
       WHERE campId IN (${Prisma.join(ids)}) AND deliveredAt BETWEEN ${from} AND ${to} GROUP BY ym ORDER BY ym`,
     prisma.$queryRaw<{ aidType: AidType; n: bigint }[]>`
       SELECT p.aidType, COUNT(*) n FROM Delivery d JOIN Project p ON p.id = d.projectId
       WHERE d.campId IN (${Prisma.join(ids)}) AND d.deliveredAt BETWEEN ${from} AND ${to} GROUP BY p.aidType ORDER BY n DESC`,
-    prisma.$queryRaw<{ name: string; n: bigint; budget: bigint }[]>`
-      SELECT o.name, COUNT(*) n, (SELECT SUM(budget) FROM Project WHERE donorId = o.id) budget FROM Delivery d JOIN Project p ON p.id = d.projectId JOIN Donor o ON o.id = p.donorId
+    prisma.$queryRaw<{ name: string; n: bigint }[]>`
+      SELECT o.name, COUNT(*) n FROM Delivery d JOIN Project p ON p.id = d.projectId JOIN Donor o ON o.id = p.donorId
       WHERE d.campId IN (${Prisma.join(ids)}) AND d.deliveredAt BETWEEN ${from} AND ${to} GROUP BY o.id, o.name ORDER BY n DESC`,
     prisma.delivery.groupBy({ by: ['campId'], where: { campId: { in: ids }, deliveredAt: { gte: from, lte: to } }, _count: true }),
     prisma.$queryRaw<{ ym: string; n: bigint }[]>`
-      SELECT DATE_FORMAT(createdAt, '%Y-%m') ym, COUNT(*) n FROM Household WHERE campId IN (${Prisma.join(ids)}) AND createdAt BETWEEN ${new Date(to.getTime() - 365 * 86400000)} AND ${to} GROUP BY ym ORDER BY ym`,
+      SELECT DATE_FORMAT(createdAt, '%Y-%m') ym, COUNT(*) n FROM Household WHERE campId IN (${Prisma.join(ids)}) AND deletedAt IS NULL AND createdAt BETWEEN ${new Date(to.getTime() - 365 * 86400000)} AND ${to} GROUP BY ym ORDER BY ym`,
     prisma.household.groupBy({ by: ['verification'], where: { campId: { in: ids } }, _count: true }),
     prisma.household.count({ where: { campId: { in: ids }, OR: [{ lastAidAt: null }, { lastAidAt: { lt: new Date(to.getTime() - 30 * 86400000) } }] } }),
   ]);
@@ -60,7 +60,7 @@ async function build(user: Parameters<typeof campScope>[0], raw: unknown) {
     histogram: Array.from({ length: 10 }, (_, b) => ({ bucket: `${b * 10}–${b * 10 + 9}`, count: n(hist.find((h) => Number(h.b) === b)?.n) })),
     monthly: monthly.map((m) => ({ month: m.ym, deliveries: n(m.n), households: n(m.hh) })),
     byType: byType.map((t) => ({ aidType: t.aidType, label: AID_LABEL[t.aidType], count: n(t.n) })),
-    byDonor: byDonor.map((d) => ({ name: d.name, count: n(d.n), budget: n(d.budget) })),
+    byDonor: byDonor.map((d) => ({ name: d.name, count: n(d.n) })),
     registrations: reg.map((r) => ({ month: r.ym, count: n(r.n) })),
     verification: Object.fromEntries(verification.map((v) => [v.verification, v._count])),
     camps: camps.map((c) => {
@@ -87,7 +87,7 @@ reportsRouter.get('/export', allow('reports.view'), async (req, res) => {
   addSheet(wb, 'المواقع', [{ header: 'الموقع', key: 'name', width: 22 }, { header: 'المؤسسة', key: 'org', width: 22 }, { header: 'السعة', key: 'capacity' }, { header: 'الأسر', key: 'households' }, { header: 'الأفراد', key: 'persons' }, { header: 'حرجة', key: 'critical' }, { header: 'تسليمات', key: 'deliveries' }, { header: 'تسليم لكل أسرة', key: 'perHousehold' }, { header: 'م² للفرد', key: 'sqm' }, { header: 'فرد/حنفية', key: 'perTap' }, { header: 'فرد/مرحاض', key: 'perLatrine' }], r.camps);
   addSheet(wb, 'التسليم الشهري', [{ header: 'الشهر', key: 'month', width: 12 }, { header: 'عمليات التسليم', key: 'deliveries', width: 16 }, { header: 'أسر مستفيدة', key: 'households', width: 14 }], r.monthly);
   addSheet(wb, 'حسب النوع', [{ header: 'نوع المساعدة', key: 'label', width: 18 }, { header: 'عدد', key: 'count' }], r.byType);
-  addSheet(wb, 'حسب الممول', [{ header: 'الجهة الممولة', key: 'name', width: 28 }, { header: 'تسليمات', key: 'count' }, { header: 'ميزانية المشاريع $', key: 'budget', width: 18, numFmt: '#,##0' }], r.byDonor);
+  addSheet(wb, 'حسب الممول', [{ header: 'الجهة الممولة', key: 'name', width: 28 }, { header: 'تسليمات', key: 'count' }], r.byDonor);
   addSheet(wb, 'الهشاشة', [{ header: 'المستوى', key: 'label', width: 14 }, { header: 'أسر', key: 'count' }], r.levels);
   addSheet(wb, 'السكان', [{ header: 'الفئة العمرية', key: 'band', width: 14 }, { header: 'الجنس', key: 'sex' }, { header: 'العدد', key: 'count' }], r.demographics.map((x) => ({ ...x, sex: x.sex === 'F' ? 'إناث' : 'ذكور' })));
   await sendWorkbook(res, wb, `تقرير-إيواء-${d(r.range.to)}.xlsx`);

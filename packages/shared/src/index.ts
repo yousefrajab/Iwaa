@@ -1,11 +1,14 @@
 import { z } from 'zod';
 
 /** Who someone is on the platform. Each role also has a data scope (all / one organization / one camp). */
-export const ROLES = ['PLATFORM_ADMIN', 'ORG_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'] as const;
+export const ROLES = ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'] as const;
 export type Role = (typeof ROLES)[number];
 export const ROLE_LABEL: Record<Role, string> = {
   PLATFORM_ADMIN: 'أدمن المنصة',
   ORG_ADMIN: 'مدير مؤسسة',
+  SUPERVISOR: 'مشرف مخيمات',
+  MONITOR: 'الرقابة العليا',
+  CAMP_MONITOR: 'عضو رقابة',
   DATA_ADMIN: 'مدخل بيانات',
   CAMP_MANAGER: 'مدير مخيم',
   FIELD_AGENT: 'مندوب ميداني',
@@ -13,6 +16,9 @@ export const ROLE_LABEL: Record<Role, string> = {
 export const ROLE_HINT: Record<Role, string> = {
   PLATFORM_ADMIN: 'كل المؤسسات والمواقع والمستخدمين',
   ORG_ADMIN: 'مواقع مؤسسته ومستخدموها ومشاريعها',
+  SUPERVISOR: 'رئيس مدراء المخيمات: مسؤول عن عدة مخيمات يحددها الأدمن؛ ينشر المساعدات عليها، يعتمد كشوفها ويتابع مدراءها وماليتها ومساعداتها',
+  MONITOR: 'الرقابة على كل المخيمات: تعتمد الأسر، وتدقّق الصادر والوارد والمساعدات، وتتلقى الشكاوى وتقارير أعضاء الرقابة',
+  CAMP_MONITOR: 'رقيب مخيم واحد: يعتمد أسره الجديدة، ويدقّق صادره ووارده ومساعداته، ويتابع شكاواه ويكتب التقارير للرقابة العليا',
   DATA_ADMIN: 'يسجّل أسر مخيم واحد وأفرادها، ويستوردها ويصدّر كشوفها',
   CAMP_MANAGER: 'أسر مخيمه وتسجيلها وتقاريرها',
   FIELD_AGENT: 'التسليم الميداني في مخيمه',
@@ -20,15 +26,63 @@ export const ROLE_HINT: Record<Role, string> = {
 
 /** What each role may do. The API checks these on every request; the web app only hides what is not allowed. */
 export const PERMISSIONS = {
-  'households.write': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER'],
-  'households.import': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'DATA_ADMIN'],
-  'data.export': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER'],
-  'reports.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  // Families: registered by the camp (data entry, camp manager) — not by organizations.
+  'households.write': ['PLATFORM_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'households.import': ['PLATFORM_ADMIN', 'DATA_ADMIN'],
+  /** Approving or rejecting a family: the camp's own oversight member, and only them. */
+  'households.verify': ['CAMP_MONITOR'],
+  /** Moving a family to the trash (never erased) and bringing it back (it then waits for approval again). */
+  'households.delete': ['PLATFORM_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'trash.view': ['PLATFORM_ADMIN', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  /** Moving a family (and its tent) from one camp to another. */
+  'households.transfer': ['PLATFORM_ADMIN', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  /** The tent scanner: oversight, data entry and field agents. */
+  'tents.scan': ['MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'FIELD_AGENT'],
+  /** Fixing a tent's place from the phone's position, standing at the tent. */
+  'tents.place': ['DATA_ADMIN', 'FIELD_AGENT'],
+  'data.export': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'reports.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
   'users.manage': ['PLATFORM_ADMIN', 'ORG_ADMIN'],
+  // Camps: boundaries, sections and the people running them
+  'camps.geo': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'CAMP_MANAGER'],
+  'staff.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  'staff.manage': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
+  // Aid
   'deliveries.record': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'],
-  'civil.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'aid.manage': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER'],
+  /** Announcing a new aid (a project): what arrived, for which camps and by what criteria. Camps are told and prepare names. */
+  /** A camp manager's own (non-central) aid initiative for his camp: oversight sees it. */
+  'initiative.create': ['CAMP_MANAGER'],
+  /** Approving or rejecting people who asked for an account. */
+  'signups.approve': ['PLATFORM_ADMIN'],
+  /** Family portal: linking a family's Telegram in person, and locking its sign-in. */
+  'portal.manage': ['PLATFORM_ADMIN', 'CAMP_MANAGER', 'CAMP_MONITOR', 'DATA_ADMIN', 'FIELD_AGENT'],
+  /** The camp's notice board for families: manager, oversight member and data entry write; the first two can remove any post. */
+  'posts.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'posts.write': ['CAMP_MANAGER', 'CAMP_MONITOR', 'DATA_ADMIN'],
+  'posts.manage': ['PLATFORM_ADMIN', 'CAMP_MANAGER', 'CAMP_MONITOR'],
+  /** Reviewing families' update requests (new member, phone, pregnancy…). */
+  'requests.handle': ['PLATFORM_ADMIN', 'CAMP_MONITOR', 'CAMP_MANAGER', 'DATA_ADMIN'],
+  /** Photos of family members, taken at the camp to recognise the person at hand-over. */
+  'photos.write': ['PLATFORM_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'],
+  /** Answering families' messages. */
+  'tickets.handle': ['PLATFORM_ADMIN', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  'projects.create': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR'],
+  'intake.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  'intake.write': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
+  // Money in and out of each camp: the platform, oversight and the camp manager only.
+  'finance.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  'finance.write': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
+  /** Marking money and aid records as checked, or raising a query on them. */
+  'oversight.review': ['PLATFORM_ADMIN', 'MONITOR', 'CAMP_MONITOR'],
+  /** Complaints: camp managers raise them; oversight handles them. */
+  'complaints.file': ['CAMP_MANAGER'],
+  'complaints.handle': ['PLATFORM_ADMIN', 'MONITOR', 'CAMP_MONITOR'],
+  /** Reports to higher oversight: written by camp oversight members and camp managers, reviewed by higher oversight. */
+  'reports.write': ['MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  'reports.review': ['PLATFORM_ADMIN', 'MONITOR'],
+  'civil.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
   'civil.manage': ['PLATFORM_ADMIN'],
-  'aid.manage': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'CAMP_MANAGER'],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;
 export const can = (role: Role | undefined | null, p: Permission) => !!role && (PERMISSIONS[p] as readonly Role[]).includes(role);
@@ -128,7 +182,7 @@ export function ageOf(m: { birthDate?: string | Date | null; birthYear: number }
 /** The household's age groups, as both systems in the field report them. */
 export const AGE_GROUPS = [['أقل من 6 سنوات', 0, 5], ['من 6 إلى 17', 6, 17], ['18 فأكثر', 18, 200]] as const;
 
-type FamilyMember = { relation: string; sex: string; birthYear: number; birthDate?: string | Date | null; lifeStatus?: string | null; maritalStatus?: string | null; orphan?: boolean };
+type FamilyMember = { name?: string; relation: string; sex: string; birthYear: number; birthDate?: string | Date | null; lifeStatus?: string | null; maritalStatus?: string | null; orphan?: boolean };
 /**
  * Facts that follow from who has died, so data entry does not type them: the living partner of a
  * deceased spouse is widowed, and a child under 18 whose father or mother in the family has died is an
@@ -151,18 +205,25 @@ export function deriveFamily<T extends FamilyMember>(members: T[]): T[] {
   });
 }
 
-/** What a household's record still lacks; an empty list means complete. */
-export function missingFields(h: { phone?: string | null; members: (FamilyMember & { nationalId?: string | null })[] }) {
-  const out: string[] = [];
-  if (!h.phone) out.push('رقم الجوال');
-  const head = h.members.find((m) => m.relation === 'رب الأسرة');
-  if (!head?.maritalStatus || head.maritalStatus === 'غير معروف') out.push('الحالة الاجتماعية لرب الأسرة');
-  const living = h.members.filter(isLiving);
-  if (living.some((m) => ageOf(m) >= 16 && !m.nationalId)) out.push('رقم هوية لفرد بالغ');
-  if (h.members.some((m) => !m.birthDate)) out.push('تاريخ ميلاد كامل');
-  if (h.members.some((m) => !m.lifeStatus || m.lifeStatus === 'غير معروف')) out.push('الحالة الحياتية');
+export type Issue = { text: string; member: number | null };
+const who = (m: { name?: string }, i: number) => (m.name?.trim() ? `«${m.name.trim()}»` : `الفرد ${i + 1}`);
+
+/** What a household's record still lacks, person by person (member = index in the list, null = the family itself). */
+export function missingIssues(h: { phone?: string | null; members: (FamilyMember & { nationalId?: string | null })[] }): Issue[] {
+  const out: Issue[] = [];
+  if (!h.phone) out.push({ text: 'رقم الجوال', member: null });
+  const head = h.members.findIndex((m) => m.relation === 'رب الأسرة');
+  if (head < 0 || !h.members[head]!.maritalStatus || h.members[head]!.maritalStatus === 'غير معروف') out.push({ text: 'الحالة الاجتماعية لرب الأسرة', member: head < 0 ? null : head });
+  h.members.forEach((m, i) => {
+    // Every living person has an ID number — children and infants included.
+    if (isLiving(m) && !m.nationalId) out.push({ text: `رقم الهوية ${ageOf(m) < 16 ? 'للطفل ' : ''}${who(m, i)}`, member: i });
+    if (!m.birthDate) out.push({ text: `تاريخ الميلاد الكامل ${who(m, i)}`, member: i });
+    if (!m.lifeStatus || m.lifeStatus === 'غير معروف') out.push({ text: `الحالة الحياتية ${who(m, i)}`, member: i });
+  });
   return out;
 }
+/** The same list as plain text. */
+export const missingFields = (h: Parameters<typeof missingIssues>[0]) => missingIssues(h).map((i) => i.text);
 export const ORIGINS = ['شمال غزة', 'مدينة غزة', 'جباليا', 'بيت لاهيا', 'بيت حانون', 'الشجاعية', 'الوسطى', 'خانيونس', 'خانيونس الشرقية', 'رفح'] as const;
 export const DISABILITIES = ['إعاقة حركية', 'إعاقة بصرية', 'إعاقة سمعية', 'إعاقة ذهنية', 'إعاقة نطقية', 'أخرى'] as const;
 export const CHRONIC = ['سكري', 'ضغط', 'قلب', 'كلى', 'ربو', 'سرطان', 'أخرى'] as const;
@@ -219,6 +280,9 @@ export const householdSchema = z.object({
   campId: z.coerce.number().int().positive('اختر المخيم'),
   headName: z.string().trim().min(5, 'اكتب اسم رب الأسرة الرباعي').max(120),
   headNationalId: nationalId,
+  /** Polygamy: set on a wife's household (she is the head). The husband is named here, not listed among the members. */
+  husbandName: z.string().trim().max(120).nullish().transform((v) => v || null),
+  husbandNationalId: z.string().trim().nullish().transform((v) => v || null).refine((v) => !v || /^\d{9}$/.test(v), 'رقم هوية الزوج 9 أرقام'),
   phone: z.string().trim().regex(/^05[69]\d{7}$/, 'رقم الجوال بصيغة 059xxxxxxx'),
   altPhone: z.string().trim().nullish().transform((v) => v || null).refine((v) => !v || /^05[69]\d{7}$/.test(v), 'الجوال البديل بصيغة 059xxxxxxx'),
   femaleHeaded: z.boolean().default(false),
@@ -230,6 +294,10 @@ export const householdSchema = z.object({
   latitude: z.number().optional(),
   longitude: z.number().optional(),
   members: z.array(memberSchema).min(1, 'أضف رب الأسرة على الأقل').max(30),
+  /** Lives in the camp's tents, or registered with the camp while living outside it (then: why / what role). */
+  residesInCamp: z.boolean().default(true),
+  outsideRole: z.string().trim().max(60).nullish().transform((v) => v || null),
+  outsideNote: z.string().trim().max(300).nullish().transform((v) => v || null),
 });
 export type HouseholdInput = z.input<typeof householdSchema>;
 
@@ -239,12 +307,14 @@ export const userSchema = z.object({
   role: z.enum(ROLES),
   orgId: z.coerce.number().int().nullish(),
   campId: z.coerce.number().int().nullish(),
+  /** A supervisor's camps. */
+  campIds: z.array(z.coerce.number().int()).max(60).optional(),
   password: z.string().min(8, 'كلمة المرور 8 أحرف على الأقل').max(100).optional(),
 });
 
 export const deliverySchema = z.object({
   projectId: z.coerce.number().int().positive(),
-  code: z.string().trim().toUpperCase().regex(/^IW-\d{4,6}$/, 'الرمز بصيغة IW-12345'),
+  code: z.string().trim().toUpperCase().regex(/^(IW-\d{4,6}|\d{9})$/, 'اكتب رقم الهوية (9 أرقام) أو رمز الأسرة'),
 });
 
 // ───────── Aid distribution: who qualifies for a project ─────────
@@ -305,3 +375,270 @@ export function needsMet(h: { femaleHeaded: boolean; members: NeedMember[] }, ne
 export const NOMINATION_STATUS = ['NOMINATED', 'APPROVED', 'EXCLUDED', 'DELIVERED'] as const;
 export type NominationStatus = (typeof NOMINATION_STATUS)[number];
 export const NOMINATION_LABEL: Record<NominationStatus, string> = { NOMINATED: 'مرشحة', APPROVED: 'معتمدة', EXCLUDED: 'مستبعدة', DELIVERED: 'استلمت' };
+
+// ───────── Camp geography ─────────
+
+type LngLat = [number, number];
+/** Metres between two [lat, lng] points (haversine). */
+export function distanceM(a: [number, number], b: [number, number]) {
+  const R = 6371008.8, r = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * r, dLng = (b[1] - a[1]) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+/** Whether a [lat, lng] point lies inside a GeoJSON polygon's outer ring. */
+export function pointInPolygon(p: [number, number], poly: { coordinates: LngLat[][] } | null | undefined) {
+  const ring = poly?.coordinates?.[0];
+  if (!ring || ring.length < 4) return false;
+  const [y, x] = p;
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i]!, [xj, yj] = ring[j]!;
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/** Area in square metres of a polygon given as [lat, lng] points (local projection; fine at camp scale). */
+export function areaSqm(points: [number, number][]) {
+  if (points.length < 3) return 0;
+  const lat0 = points.reduce((a, p) => a + p[0], 0) / points.length;
+  const kx = 111320 * Math.cos((lat0 * Math.PI) / 180), ky = 110540;
+  let s = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [ya, xa] = points[i]!, [yb, xb] = points[(i + 1) % points.length]!;
+    s += xa * kx * (yb * ky) - xb * kx * (ya * ky);
+  }
+  return Math.abs(s / 2);
+}
+/** Drops points that add less than `tolM` metres of detail (Douglas–Peucker), keeping the shape. */
+export function simplifyPath(points: [number, number][], tolM = 1.5): [number, number][] {
+  if (points.length < 3) return points;
+  const lat0 = points[0]![0], kx = 111320 * Math.cos((lat0 * Math.PI) / 180), ky = 110540;
+  const xy = points.map(([la, ln]) => [ln * kx, la * ky] as [number, number]);
+  const keep = new Array(points.length).fill(false);
+  keep[0] = keep[points.length - 1] = true;
+  const stack: [number, number][] = [[0, points.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    const [x1, y1] = xy[a]!, [x2, y2] = xy[b]!;
+    const len = Math.hypot(x2 - x1, y2 - y1) || 1e-9;
+    let far = -1, idx = -1;
+    for (let i = a + 1; i < b; i++) {
+      const [x, y] = xy[i]!;
+      const d = Math.abs((y2 - y1) * x - (x2 - x1) * y + x2 * y1 - y2 * x1) / len;
+      if (d > far) { far = d; idx = i; }
+    }
+    if (far > tolM) { keep[idx] = true; stack.push([a, idx], [idx, b]); }
+  }
+  return points.filter((_, i) => keep[i]);
+}
+/** A closed GeoJSON polygon from [lat, lng] points. */
+export const toPolygon = (points: [number, number][]) => ({ type: 'Polygon' as const, coordinates: [[...points.map(([la, ln]) => [ln, la] as LngLat), [points[0]![1], points[0]![0]] as LngLat]] });
+
+export const polygonSchema = z.object({
+  type: z.literal('Polygon'),
+  coordinates: z.array(z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])).min(4).max(5000)).min(1).max(1),
+});
+export const sectionSchema = z.object({
+  name: z.string().trim().min(1, 'اكتب اسم القاطع').max(20),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#2BD199'),
+  boundary: polygonSchema.nullable().optional(),
+});
+
+// ───────── Money in and out, aid received ─────────
+
+export const CURRENCIES = ['ILS', 'USD', 'EUR', 'JOD'] as const;
+export const CURRENCY_LABEL: Record<(typeof CURRENCIES)[number], string> = { ILS: '₪ شيكل', USD: '$ دولار', EUR: '€ يورو', JOD: 'د.أ دينار' };
+export const FIN_IN = ['تبرع نقدي', 'تمويل مشروع', 'منحة مؤسسة', 'تحويل من الإدارة', 'إيراد آخر'] as const;
+export const FIN_OUT = ['رواتب ومكافآت', 'مياه', 'كهرباء وطاقة', 'نظافة وصرف صحي', 'صيانة وإصلاح', 'شراء مواد إغاثة', 'نقل ومواصلات', 'دعم نقدي للأسر', 'مصاريف إدارية', 'مصروف آخر'] as const;
+export const PAY_METHODS = ['نقدًا', 'تحويل بنكي', 'محفظة إلكترونية', 'شيك'] as const;
+export const REVIEW_STATUS = ['RECORDED', 'REVIEWED', 'QUERIED'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUS)[number];
+export const REVIEW_LABEL: Record<ReviewStatus, string> = { RECORDED: 'مسجّل', REVIEWED: 'مدقَّق', QUERIED: 'عليه استفسار' };
+
+export const transactionSchema = z.object({
+  campId: z.coerce.number().int().positive('اختر المخيم'),
+  kind: z.enum(['IN', 'OUT']),
+  amount: z.coerce.number().positive('المبلغ أكبر من صفر').max(100_000_000),
+  currency: z.enum(CURRENCIES).default('ILS'),
+  category: z.string().trim().min(2, 'اختر البند').max(40),
+  party: z.string().trim().min(2, 'اكتب الجهة').max(120),
+  method: z.enum(PAY_METHODS).default('نقدًا'),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'التاريخ غير صحيح'),
+  receiptNo: z.string().trim().max(40).nullish().transform((v) => v || null),
+  note: z.string().trim().max(400).nullish().transform((v) => v || null),
+});
+
+export const intakeSchema = z.object({
+  campId: z.coerce.number().int().positive('اختر المخيم'),
+  receivedAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'التاريخ غير صحيح'),
+  source: z.string().trim().min(2, 'اكتب الجهة المانحة').max(120),
+  aidType: z.enum(AID_TYPES),
+  item: z.string().trim().min(2, 'اكتب الصنف').max(120),
+  quantity: z.coerce.number().positive('الكمية أكبر من صفر').max(10_000_000),
+  unit: z.string().trim().min(1, 'اكتب الوحدة').max(20),
+  projectId: z.coerce.number().int().nullish().transform((v) => v ?? null),
+  note: z.string().trim().max(400).nullish().transform((v) => v || null),
+});
+
+// ───────── Complaints and oversight reports ─────────
+
+export const COMPLAINT_CATEGORIES = ['نقص في المساعدات', 'عدالة التوزيع', 'تجاوزات أو مخالفات', 'مشكلة مع مؤسسة', 'خدمات المخيم (مياه، صرف، كهرباء)', 'أمن وحماية', 'مشكلة إدارية', 'أخرى'] as const;
+export const COMPLAINT_STATUS = ['OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED'] as const;
+export type ComplaintStatus = (typeof COMPLAINT_STATUS)[number];
+export const COMPLAINT_LABEL: Record<ComplaintStatus, string> = { OPEN: 'جديدة', IN_REVIEW: 'قيد المتابعة', RESOLVED: 'تمت المعالجة', REJECTED: 'مرفوضة' };
+export const complaintSchema = z.object({
+  subject: z.string().trim().min(4, 'اكتب عنوان الشكوى').max(160),
+  category: z.enum(COMPLAINT_CATEGORIES),
+  priority: z.enum(['NORMAL', 'URGENT']).default('NORMAL'),
+  body: z.string().trim().min(10, 'اشرح الشكوى (10 أحرف على الأقل)').max(5000),
+});
+
+export const REPORT_KINDS = ['تقرير أسبوعي', 'تقرير شهري', 'زيارة ميدانية', 'تقرير احتياجات المخيم', 'تقرير حادثة', 'تقرير خاص'] as const;
+export const REPORT_STATUS = ['DRAFT', 'SUBMITTED', 'REVIEWED'] as const;
+export type ReportStatus = (typeof REPORT_STATUS)[number];
+export const REPORT_LABEL: Record<ReportStatus, string> = { DRAFT: 'مسودة', SUBMITTED: 'مرفوع للرقابة العليا', REVIEWED: 'اطّلعت عليه الرقابة العليا' };
+export const reportSchema = z.object({
+  campId: z.coerce.number().int().nullish().transform((v) => v ?? null),
+  kind: z.enum(REPORT_KINDS),
+  title: z.string().trim().min(4, 'اكتب عنوان التقرير').max(160),
+  periodFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صحيح'),
+  periodTo: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صحيح'),
+  summary: z.string().trim().min(10, 'اكتب ملخص التقرير').max(8000),
+  findings: z.string().trim().max(8000).default(''),
+  recommendations: z.string().trim().max(8000).default(''),
+  includeStats: z.boolean().default(true),
+});
+
+// ───────── Camp staff, residents outside the camp, and registration checks ─────────
+
+/** Positions in a camp's team (the oversight roster). */
+export const CAMP_POSITIONS = ['مدير المخيم', 'نائب المدير', 'إداري بيانات', 'مسؤول لوجستي', 'مسؤول مالي', 'مسؤول قاطع', 'مسؤول أمن وحماية', 'مسؤول مياه وصرف صحي', 'مسؤول نظافة', 'مسؤول صحة', 'مسؤول تعليم وأنشطة', 'مندوب ميداني', 'متطوع', 'أخرى'] as const;
+/** Why a family registered with the camp does not live in it. */
+export const OUTSIDE_ROLES = [...CAMP_POSITIONS.filter((p) => p !== 'أخرى'), 'أسرة مسجّلة تقيم خارج المخيم مؤقتًا', 'أسرة تقيم عند أقارب قرب المخيم', 'أخرى'] as const;
+export const staffSchema = z.object({
+  name: z.string().trim().min(5, 'اكتب الاسم الثلاثي').max(120),
+  nationalId: z.string().trim().nullish().transform((v) => v || null).refine((v) => !v || /^\d{9}$/.test(v), 'رقم الهوية 9 أرقام'),
+  phone: z.string().trim().nullish().transform((v) => v || null).refine((v) => !v || /^05[69]\d{7}$/.test(v), 'الجوال بصيغة 059xxxxxxx'),
+  position: z.string().trim().min(2, 'اختر الدور').max(60),
+  sectionId: z.coerce.number().int().nullish().transform((v) => v || null),
+  livesInCamp: z.boolean().default(true),
+  householdId: z.coerce.number().int().nullish().transform((v) => v || null),
+  since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish().transform((v) => v || null),
+  active: z.boolean().default(true),
+  note: z.string().trim().max(300).nullish().transform((v) => v || null),
+});
+
+/** Palestinian ID numbers carry a Luhn check digit. */
+/** A name compared the way people read it: no diacritics, alef/ya/ta-marbuta variants unified, single spaces. */
+export const nameKey = (n: string) => n.normalize('NFKC').replace(/[ً-ٰٟـ]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim();
+export const nameParts = (n: string) => nameKey(n).split(' ').filter(Boolean).length;
+
+export function idChecksumOk(id: string) {
+  if (!/^\d{9}$/.test(id)) return false;
+  let sum = 0;
+  for (let i = 0; i < 9; i++) { let d = Number(id[i]) * (i % 2 ? 2 : 1); if (d > 9) d -= 9; sum += d; }
+  return sum % 10 === 0;
+}
+
+type CheckMember = FamilyMember & { name?: string; nationalId?: string | null; pregnant?: boolean; sex: string };
+/**
+ * Everything a registration must get right before it can go to oversight for approval. `errors` block
+ * sending it; `warnings` are shown to check but do not block. Every item names the person to fix.
+ */
+export function registrationIssues(h: { phone?: string | null; origin?: string | null; headNationalId?: string | null; residesInCamp?: boolean; outsideRole?: string | null; /** A wife's household in a polygamous marriage: the husband is named, not listed as a member. */ isWife?: boolean; husbandName?: string | null; husbandNationalId?: string | null; members: CheckMember[] }, _knownIds: ReadonlySet<string> = new Set(), oldNames: ReadonlySet<string> = new Set()) {
+  const items: Issue[] = [], warnItems: Issue[] = [];
+  // The head's ID lives on the family (headNationalId), not on the head's member row.
+  const filled = h.members.map((m) => (m.relation === 'رب الأسرة' && !m.nationalId ? { ...m, nationalId: h.headNationalId ?? null } : m));
+  for (const m of missingIssues({ ...h, members: filled })) items.push({ text: `ناقص: ${m.text}`, member: m.member });
+  if (!h.origin) items.push({ text: 'ناقص: السكن الأصلي', member: null });
+  if (h.residesInCamp === false && !h.outsideRole) items.push({ text: 'حدّد دور الأسرة المسجّلة من خارج المخيم', member: null });
+  const headIdx = h.members.findIndex((m) => m.relation === 'رب الأسرة');
+  const head = headIdx >= 0 ? h.members[headIdx] : undefined;
+  if (!head) items.push({ text: 'لا يوجد رب أسرة', member: null });
+  const ids = new Map<string, number>();
+  const names = new Map<string, number>();
+  h.members.forEach((m, i) => {
+    const w = who(m, i), add = (text: string) => items.push({ text: `${w}: ${text}`, member: i });
+    // Every person is registered with a four-part name (name, father, grandfather, family). Names already on file are left alone.
+    if (m.name && nameParts(m.name) < 4 && !oldNames.has(nameKey(m.name))) add(`الاسم «${m.name.trim()}» ليس رباعيًا: اكتب الاسم + الأب + الجد + العائلة (4 مقاطع)`);
+    // The same full (four-part) name may not appear twice, not even inside one family.
+    if (m.name && nameParts(m.name) >= 4) { const k = nameKey(m.name); if (names.has(k)) add(`الاسم «${m.name.trim()}» مكرر داخل الأسرة (الاسم الرباعي لا يتكرر)`); names.set(k, i); }
+    if (!m.relation) add('صلة القرابة غير محددة');
+    const id = m.relation === 'رب الأسرة' ? h.headNationalId : m.nationalId;
+    if (id) {
+      if (ids.has(id)) add(`رقم الهوية ${id} مكرر داخل الأسرة`);
+      ids.set(id, i);
+    }
+    if (m.birthDate || m.birthYear) {
+      const age = ageOf(m);
+      if (age < 0 || age > 115) add('تاريخ الميلاد غير منطقي');
+      if (head && head !== m && (m.relation === 'ابن' || m.relation === 'ابنة') && age >= ageOf(head)) add('الابن أكبر من رب الأسرة أو بعمره');
+      if ((m.relation === 'زوجة' || m.relation === 'زوج') && age < 15) add('عمر الزوج/الزوجة أقل من 15');
+      if (m.pregnant && (m.sex !== 'F' || age < 13 || age > 52)) add('الحمل لا يناسب الجنس أو العمر');
+      if (m.relation === 'رب الأسرة' && age < 16) warnItems.push({ text: `${w}: رب الأسرة دون 16 عامًا — تأكد`, member: i });
+    }
+  });
+  if (h.isWife || h.husbandNationalId || h.husbandName) {
+    const hid = h.husbandNationalId ?? '';
+    if (!h.husbandName || nameParts(h.husbandName) < 4) items.push({ text: 'اسم الزوج يجب أن يكون رباعيًا (أسرة الزوجة ضمن تعدد الزوجات)', member: null });
+    if (!/^\d{9}$/.test(hid)) items.push({ text: 'ناقص: رقم هوية الزوج (9 أرقام)', member: null });
+    if (hid && (hid === h.headNationalId || h.members.some((m) => m.nationalId === hid))) items.push({ text: 'الزوج لا يُسجَّل عضوًا في أسرة زوجته هنا: أسرتها كيان مستقل، ويُربط بزوجها برقم هويته', member: null });
+    if (head && head.sex !== 'F') items.push({ text: 'رب الأسرة في أسرة الزوجة ضمن تعدد الزوجات يجب أن تكون الزوجة (أنثى)', member: headIdx });
+  }
+  if (!h.isWife && !h.husbandNationalId && head && ['متزوج', 'متعدد الزوجات'].includes(head.maritalStatus ?? '') && !h.members.some((m) => m.relation === 'زوجة' || m.relation === 'زوج')) warnItems.push({ text: 'رب الأسرة متزوج ولم يُسجَّل الزوج/الزوجة', member: null });
+  return { errors: items.map((i) => i.text), warnings: warnItems.map((i) => i.text), items, warnItems };
+}
+
+// ───────── Announcing aid to the camps ─────────
+
+export const QUOTA_STAGE = ['PENDING', 'PREPARING', 'SUBMITTED', 'APPROVED', 'RETURNED'] as const;
+export type QuotaStage = (typeof QUOTA_STAGE)[number];
+export const QUOTA_LABEL: Record<QuotaStage, string> = { PENDING: 'لم يبدأ التجهيز', PREPARING: 'قيد التجهيز', SUBMITTED: 'مرفوع للاعتماد', APPROVED: 'معتمد', RETURNED: 'مُعاد للتعديل' };
+
+/** A new aid: what arrived, who gave it, the criteria and how it is shared between camps. */
+export const announceSchema = z.object({
+  name: z.string().trim().min(4, 'اكتب اسم المساعدة').max(160),
+  donorName: z.string().trim().min(2, 'اكتب الجهة المانحة').max(120),
+  orgId: z.coerce.number().int().nullish(),
+  aidType: z.enum(AID_TYPES),
+  unit: z.string().trim().min(1, 'اكتب وحدة التوزيع').max(20),
+  quantity: z.coerce.number().int().min(1, 'اكتب الكمية الواصلة').max(10_000_000),
+  startsAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صحيح'),
+  endsAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'تاريخ غير صحيح'),
+  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'اكتب آخر موعد لرفع الأسماء'),
+  note: z.string().trim().max(1000).nullish().transform((v) => v || null),
+  criteria: criteriaSchema,
+  allocations: z.array(z.object({ campId: z.coerce.number().int(), quota: z.coerce.number().int().min(0).max(1_000_000) })).min(1, 'اختر مخيمًا واحدًا على الأقل'),
+  publish: z.boolean().default(true),
+});
+
+/** Roles a visitor may ask for (the admin decides the final role and place). */
+export const REQUESTABLE_ROLES = ['CAMP_MANAGER', 'DATA_ADMIN', 'FIELD_AGENT', 'CAMP_MONITOR', 'SUPERVISOR'] as const;
+export const signupSchema = z.object({
+  name: z.string().trim().min(3, 'اكتب اسمك الكامل').max(80),
+  email: z.string().trim().toLowerCase().email('أدخل بريدًا صحيحًا'),
+  phone: z.string().trim().regex(/^[0-9+\-\s]{7,20}$/, 'رقم جوال غير صحيح'),
+  password: z.string().min(8, 'كلمة المرور 8 أحرف على الأقل').max(100),
+  requestedRole: z.enum(REQUESTABLE_ROLES),
+  note: z.string().trim().min(3, 'اكتب المخيم أو الجهة التي تعمل بها').max(300),
+});
+
+/** A camp's own aid initiative (a group or person who brought aid to this camp only). */
+export const initiativeSchema = z.object({
+  name: z.string().trim().min(4, 'اكتب اسم المساعدة').max(160),
+  donorName: z.string().trim().min(2, 'اكتب اسم المبادرة أو المتبرع').max(120),
+  aidType: z.enum(AID_TYPES),
+  unit: z.string().trim().min(1).max(20),
+  quantity: z.coerce.number().int().min(1).max(1_000_000),
+  startsAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endsAt: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  note: z.string().trim().max(1000).nullish(),
+  criteria: criteriaSchema.optional(),
+});
+
+export const REQUEST_KINDS = ['PHONE', 'ADD_MEMBER', 'PREGNANT', 'NEWBORN', 'DEATH', 'INJURY', 'MOVE', 'OTHER'] as const;
+export type RequestKind = (typeof REQUEST_KINDS)[number];
+export const REQUEST_LABEL: Record<RequestKind, string> = {
+  PHONE: 'تغيير رقم الجوال', ADD_MEMBER: 'إضافة فرد للأسرة', PREGNANT: 'حمل أو رضاعة', NEWBORN: 'مولود جديد', DEATH: 'وفاة', INJURY: 'إصابة أو مرض مزمن', MOVE: 'انتقال أو سفر', OTHER: 'أمر آخر',
+};

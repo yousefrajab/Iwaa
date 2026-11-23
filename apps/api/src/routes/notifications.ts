@@ -1,14 +1,18 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
+import { scopedCampIds } from '../lib/auth.ts';
 import { notify, pushEnabled, vapidPublicKey } from '../services/notify.ts';
 
 export const notificationsRouter = Router();
 
 notificationsRouter.get('/', async (req, res) => {
+  // Only notes about camps inside the user's scope (or general ones): nothing about another camp ever shows.
+  const camps = await scopedCampIds(req.user!);
+  const mine = { userId: req.user!.id, OR: [{ campId: null }, { campId: { in: camps } }] };
   const [list, unread] = await Promise.all([
-    prisma.notification.findMany({ where: { userId: req.user!.id }, orderBy: { createdAt: 'desc' }, take: 40 }),
-    prisma.notification.count({ where: { userId: req.user!.id, readAt: null } }),
+    prisma.notification.findMany({ where: mine, orderBy: { createdAt: 'desc' }, take: 40 }),
+    prisma.notification.count({ where: { ...mine, readAt: null } }),
   ]);
   res.json({ unread, notifications: list.map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, link: n.link, read: !!n.readAt, at: n.createdAt })) });
 });

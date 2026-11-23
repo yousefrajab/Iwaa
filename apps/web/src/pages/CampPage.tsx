@@ -1,7 +1,10 @@
 import { CAMP_TYPE_LABEL, SPHERE, type ProjectStage } from '@iwaa/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Accessibility, Baby, BadgeCheck, CircleAlert, Droplets, FolderKanban, HeartPulse, Map as MapIcon, Phone, ShieldCheck, Tent, Users } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router';
+import { Layers, UserCog, Package, Printer, ScanLine, Wallet, Accessibility, Baby, BadgeCheck, CircleAlert, Droplets, FolderKanban, HeartPulse, Map as MapIcon, Phone, ShieldCheck, Tent, Users } from 'lucide-react';
+import { can } from '@iwaa/shared';
+import { Link, useNavigate, useParams } from 'react-router';
+import { Polygon, Tooltip as LTooltip } from 'react-leaflet';
+import { useSession } from '../lib/session';
 import { Pyramid, Ring } from '../components/charts';
 import { BaseMap, CampAreas, FitTo, HouseholdDots, LivePings, ringOf } from '../components/maps';
 import { Card, ErrorBox, Glass, GlassKpi, Hero, Ico, LevelPill, Pill, Progress, Skeleton, StagePill } from '../components/ui';
@@ -15,6 +18,7 @@ type CampDetail = {
   needs: { disability: number; chronic: number; pregnant: number; orphan: number; infants: number };
   top: { id: number; code: string; headName: string; size: number; vulnerability: number; lastAidAt: string | null; shelterUnit: string | null; femaleHeaded: boolean }[];
   points: [number, number, number, number, string, string, number][];
+  sections: { id: number; name: string; color: string; households: number; boundary: GeoJSON.Polygon | null }[];
   projects: { id: number; name: string; stage: ProjectStage; quota: number; nominated: number; accepted: number; delivered: number; unit: string }[];
 };
 
@@ -22,10 +26,11 @@ export function CampPage() {
   const { id } = useParams();
   const nav = useNavigate();
   const live = useLiveDeliveries();
+  const { user } = useSession();
   const q = useQuery({ queryKey: ['camp', id], queryFn: () => get<CampDetail>(`/camps/${id}`) });
   if (q.isError) return <ErrorBox error={q.error} />;
   if (!q.data) return <><Skeleton h={260} /><Skeleton h={480} /></>;
-  const { camp: c, pyramid, needs, top, points, projects } = q.data;
+  const { camp: c, pyramid, needs, top, points, projects, sections } = q.data;
   const o = pct(c.persons, c.capacity);
   const sqm = c.areaSqm / Math.max(1, c.persons), perTap = c.persons / c.waterPoints, perLatrine = c.persons / c.latrines;
   const mine = live.filter((e) => e.campId === c.id);
@@ -43,9 +48,19 @@ export function CampPage() {
         </Glass>
       </Hero>
 
+      <div className="camp-actions">
+        <Link className="ca" to={`/camps/${c.id}/map`}><Layers size={20} /><b>الخريطة والقواطع</b><small>{sections.length ? `${sections.length} قواطع: ${sections.map((s) => s.name).join('، ')}` : 'حدّد الحدود والقواطع'}</small></Link>
+        <Link className="ca" to={`/print/camps/${c.id}/labels`} target="_blank"><Printer size={20} /><b>ملصقات QR للخيام</b><small>رمز واسم لكل أسرة للطباعة</small></Link>
+        {can(user?.role, 'tents.scan') && <Link className="ca" to="/scan"><ScanLine size={20} /><b>قارئ الخيام</b><small>امسح الرمز لتحديد مكان الخيمة</small></Link>}
+        {can(user?.role, 'staff.view') && <Link className="ca" to={`/camps/${c.id}/staff`}><UserCog size={20} /><b>طاقم المخيم</b><small>القائمون عليه ومن يقيم خارجه</small></Link>}
+        {can(user?.role, 'intake.view') && <Link className="ca" to={`/camps/${c.id}/aid`}><Package size={20} /><b>المساعدات الداخلة</b><small>ما استلمه المخيم وما سُلّم</small></Link>}
+        {can(user?.role, 'finance.view') && <Link className="ca" to={`/camps/${c.id}/finance`}><Wallet size={20} /><b>الصادر والوارد</b><small>الحركة المالية للمخيم</small></Link>}
+      </div>
+
       <Card title="الموقع على صور الأقمار الصناعية" hint="كل نقطة أسرة في مكان خيمتها، ولونها حسب هشاشتها · اضغط النقطة لفتح ملف الأسرة" Icon={MapIcon} tone="sky">
         <BaseMap height={520} center={[c.latitude, c.longitude]} zoom={17}>
           <CampAreas camps={[c]} labels={false} />
+          {sections.filter((s) => s.boundary).map((s) => <Polygon key={s.id} positions={ringOf(s.boundary!)} pathOptions={{ color: s.color, weight: 2, fillOpacity: 0.06 }}><LTooltip permanent direction="center" className="sec-label">{s.name} · {s.households}</LTooltip></Polygon>)}
           <HouseholdDots points={points} onOpen={(hid) => nav(`/households/${hid}`)} />
           <LivePings events={mine} />
           <FitTo bounds={ringOf(c.boundary)} padding={20} />

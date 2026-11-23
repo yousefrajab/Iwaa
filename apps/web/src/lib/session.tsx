@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { get, post } from './api';
 
-export type User = { id: number; name: string; email: string; role: Role; org: { id: number; name: string; color: string } | null; camp: { id: number; name: string } | null };
+export type User = { id: number; name: string; email: string; role: Role; org: { id: number; name: string; color: string } | null; photo?: string | null; camp: { id: number; name: string } | null; camps?: { id: number; name: string }[] };
 
 type Session = { user: User | null; loading: boolean; signedOut: boolean; signIn: (email: string, password: string) => Promise<User>; signOut: () => Promise<void> };
 const Ctx = createContext<Session | null>(null);

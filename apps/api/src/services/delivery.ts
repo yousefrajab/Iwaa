@@ -26,6 +26,9 @@ export async function recordDelivery(projectId: number, householdId: number, age
     prisma.household.findUnique({ where: { id: householdId }, include: { camp: true } }),
   ]);
   if (!project || !household) throw new HttpError(404, 'المشروع أو الأسرة غير موجودة.');
+  if (household.deletedAt) throw new HttpError(409, `أسرة ${household.headName} في المحذوفات ولا تستلم مساعدات.`);
+  // Rejected by oversight: no aid, whatever list the family may still be in.
+  if (household.verification === 'REJECTED') throw new HttpError(409, `أسرة ${household.headName} مرفوضة من الرقابة (${household.verifyNote ?? 'بدون سبب'}) ولا تستلم مساعدات حتى تُصحَّح وتُعتمد.`);
   if (project.stage !== 'DELIVERY') throw new HttpError(409, 'هذا المشروع ليس في مرحلة التسليم.');
   if (!project.quotas.some((q) => q.campId === household.campId)) throw new HttpError(409, 'مخيم هذه الأسرة خارج حصص هذا المشروع.');
   const done = await prisma.delivery.findUnique({ where: { projectId_householdId: { projectId, householdId } } });
@@ -37,6 +40,15 @@ export async function recordDelivery(projectId: number, householdId: number, age
     const n = await prisma.nomination.findUnique({ where: { projectId_householdId: { projectId, householdId } } });
     if (!n || n.status === 'EXCLUDED') throw new HttpError(409, `أسرة ${household.headName} ليست في كشف المستفيدين المعتمد لهذا المشروع.`);
     if (n.status === 'NOMINATED') throw new HttpError(409, `أسرة ${household.headName} مرشحة ولم يُعتمد ترشيحها بعد.`);
+  } else if (household.verification !== 'VERIFIED') {
+    throw new HttpError(409, `أسرة ${household.headName} غير معتمدة من الرقابة بعد.`);
+  }
+
+  // A camp receives no more than its share: its approved list when it has one, otherwise its quota.
+  const quota = project.quotas.find((q) => q.campId === household.campId)!;
+  const limit = listed ? quota.accepted : quota.quota;
+  if (limit && (await prisma.delivery.count({ where: { projectId, campId: household.campId } })) >= limit) {
+    throw new HttpError(409, `اكتملت حصة ${household.camp.name} من هذا المشروع (${limit.toLocaleString('en-US')} ${project.unit}).`);
   }
 
   const d = await prisma.delivery.create({ data: { projectId, householdId, campId: household.campId, agentId, method, ...(opts.at ? { deliveredAt: opts.at } : {}), clientId: opts.clientId ?? null } });
@@ -70,7 +82,10 @@ export function startLiveDemo() {
       if (!left) return;
       const h = await prisma.household.findFirst({ where, skip: Math.floor(Math.random() * left), select: { id: true } });
       if (h) await recordDelivery(p.id, h.id, null, Math.random() < 0.85 ? 'QR' : 'SMS');
-    } catch (e) { console.error('live demo', e); }
+    } catch (e) {
+      // A camp whose share is complete refuses more hand-overs (409): normal on a demo day, not worth logging.
+      if ((e as { status?: number }).status !== 409) console.error('live demo', e);
+    }
   };
   const timer = setInterval(tick, 6000);
   return () => clearInterval(timer);

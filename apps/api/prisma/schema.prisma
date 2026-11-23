@@ -12,6 +12,9 @@ datasource db {
 enum Role {
   PLATFORM_ADMIN
   ORG_ADMIN
+  SUPERVISOR
+  MONITOR
+  CAMP_MONITOR
   DATA_ADMIN
   CAMP_MANAGER
   FIELD_AGENT
@@ -97,9 +100,19 @@ model Camp {
   region      Region       @relation(fields: [regionId], references: [id])
   households  Household[]
   users       User[]
+  posts       CampPost[]
+  tickets     FamilyTicket[]
+  famRequests FamilyRequest[]
+  supervisors UserCamp[]
   quotas      ProjectQuota[]
   deliveries  Delivery[]
   residences  Residence[]
+  sections    CampSection[]
+  staff       CampStaff[]
+  complaints  Complaint[]
+  reports     OversightReport[]
+  transactions CampTransaction[]
+  intakes     AidIntake[]
 
   @@index([orgId])
 }
@@ -113,7 +126,19 @@ model User {
   orgId        Int?
   campId       Int?
   active       Boolean       @default(true)
+  /// Sign-up requests wait as PENDING (account disabled) until the platform admin approves or rejects them.
+  approval     String        @default("APPROVED") @db.VarChar(10)
+  phone        String?       @db.VarChar(20)
+  requestedRole String?      @db.VarChar(60)
+  requestNote  String?       @db.VarChar(300)
   createdAt    DateTime      @default(now())
+  supervised   UserCamp[]
+  posts        CampPost[]
+  /// Profile: photo (stored on disk), job title, short bio, and when the user was last online.
+  photoAt      DateTime?
+  jobTitle     String?       @db.VarChar(80)
+  bio          String?       @db.VarChar(300)
+  lastSeenAt   DateTime?
   org          Organization? @relation(fields: [orgId], references: [id])
   camp         Camp?         @relation(fields: [campId], references: [id])
   deliveries   Delivery[]
@@ -131,9 +156,28 @@ model User {
 model Household {
   id             Int          @id @default(autoincrement())
   code           String       @unique @db.VarChar(12)
+  /// Family portal: the Telegram chat linked in person at the camp, and a switch staff can use to stop card/Telegram sign-in (e.g. lost card).
+  telegramChatId String?      @db.VarChar(30)
+  telegramLinkedAt DateTime?
+  portalLocked   Boolean      @default(false)
+  /// The family's portal password (hashed). Null = portal not activated, or stopped (e.g. the family was deleted).
+  portalHash     String?      @db.VarChar(200)
+  portalMustChange Boolean    @default(false)
+  portalActivatedAt DateTime?
+  requests       FamilyRequest[]
+  portalLinks    PortalLink[]
+  tickets        FamilyTicket[]
   campId         Int
+  /// The section (قاطع) of the camp the tent stands in; found from the tent's position when sections have boundaries.
+  sectionId      Int?
   headName       String       @db.VarChar(120)
   headNationalId String       @unique @db.VarChar(9)
+  /// Polygamy: a wife's household is its own entity (she is the head); her husband is referenced here (not a member) and,
+  /// when he is registered in another household, linked to it. `polygamous` marks every household of such a marriage.
+  husbandName    String?      @db.VarChar(120)
+  husbandNationalId String?   @db.VarChar(9)
+  husbandHouseholdId Int?
+  polygamous     Boolean      @default(false)
   phone          String       @db.VarChar(20)
   altPhone       String?      @db.VarChar(20)
   femaleHeaded   Boolean      @default(false)
@@ -144,6 +188,18 @@ model Household {
   latitude       Float
   longitude      Float
   verification   Verification @default(VERIFIED)
+  /// Whether the family lives in the camp; families registered with the camp but living outside it say why (their role).
+  residesInCamp  Boolean      @default(true)
+  outsideRole    String?      @db.VarChar(60)
+  outsideNote    String?      @db.VarChar(300)
+  /// Moved to the trash (never erased): hidden everywhere, restorable with everything it had.
+  deletedAt      DateTime?
+  deletedById    Int?
+  deleteReason   String?      @db.VarChar(300)
+  /// Who accepted or rejected the family, when, and why (the oversight body's decision).
+  verifiedById   Int?
+  verifiedAt     DateTime?
+  verifyNote     String?      @db.VarChar(300)
   vulnerability  Int          @default(0)
   size           Int          @default(1)
   lastAidAt      DateTime?
@@ -153,6 +209,7 @@ model Household {
   createdById    Int?
   createdAt      DateTime     @default(now())
   camp           Camp         @relation(fields: [campId], references: [id])
+  section        CampSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   createdBy      User?        @relation("HouseholdCreatedBy", fields: [createdById], references: [id])
   members        Person[]
   deliveries     Delivery[]
@@ -161,7 +218,159 @@ model Household {
 
   @@index([campId, vulnerability])
   @@index([campId, incomplete])
+  @@index([deletedAt])
   @@index([headName])
+}
+
+/// A section (قاطع) of a camp, e.g. A, B1, B2, C, with its own boundary drawn on the map.
+model CampSection {
+  id         Int         @id @default(autoincrement())
+  campId     Int
+  name       String      @db.VarChar(20)
+  color      String      @default("#2BD199") @db.VarChar(9)
+  boundary   Json?
+  createdAt  DateTime    @default(now())
+  camp       Camp        @relation(fields: [campId], references: [id], onDelete: Cascade)
+  households Household[]
+
+  @@unique([campId, name])
+}
+
+/// Money into (IN) or out of (OUT) a camp. Records are never silently changed once checked by oversight.
+model CampTransaction {
+  id           Int       @id @default(autoincrement())
+  campId       Int
+  kind         String    @db.VarChar(3) // IN | OUT
+  amount       Decimal   @db.Decimal(14, 2)
+  currency     String    @db.VarChar(3)
+  category     String    @db.VarChar(40)
+  party        String    @db.VarChar(120)
+  method       String    @db.VarChar(20)
+  date         DateTime  @db.Date
+  receiptNo    String?   @db.VarChar(40)
+  note         String?   @db.VarChar(400)
+  status       String    @default("RECORDED") @db.VarChar(10) // RECORDED | REVIEWED | QUERIED
+  reviewNote   String?   @db.VarChar(300)
+  reviewedById Int?
+  reviewedAt   DateTime?
+  byId         Int
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  camp         Camp      @relation(fields: [campId], references: [id])
+
+  @@index([campId, date])
+  @@index([status])
+}
+
+/// Aid received into a camp (in kind): from whom, what, how much — whether or not it belongs to a project.
+model AidIntake {
+  id           Int       @id @default(autoincrement())
+  campId       Int
+  receivedAt   DateTime  @db.Date
+  source       String    @db.VarChar(120)
+  aidType      AidType
+  item         String    @db.VarChar(120)
+  quantity     Decimal   @db.Decimal(14, 2)
+  unit         String    @db.VarChar(20)
+  valueUsd     Decimal?  @db.Decimal(14, 2)
+  projectId    Int?
+  note         String?   @db.VarChar(400)
+  status       String    @default("RECORDED") @db.VarChar(10)
+  reviewNote   String?   @db.VarChar(300)
+  reviewedById Int?
+  reviewedAt   DateTime?
+  byId         Int
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  camp         Camp      @relation(fields: [campId], references: [id])
+
+  @@index([campId, receivedAt])
+  @@index([status])
+}
+
+/// The people running a camp (manager, deputy, data, logistics…), whether or not they live in it — for oversight.
+model CampStaff {
+  id          Int       @id @default(autoincrement())
+  campId      Int
+  name        String    @db.VarChar(120)
+  nationalId  String?   @db.VarChar(9)
+  phone       String?   @db.VarChar(20)
+  position    String    @db.VarChar(60)
+  sectionId   Int?
+  livesInCamp Boolean   @default(true)
+  /// Their own family's record, when they are registered in the camp.
+  householdId Int?
+  userId      Int?
+  since       DateTime? @db.Date
+  active      Boolean   @default(true)
+  note        String?   @db.VarChar(300)
+  byId        Int
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  camp        Camp      @relation(fields: [campId], references: [id], onDelete: Cascade)
+
+  @@index([campId, active])
+}
+
+/// A complaint a camp manager raises to oversight, and the conversation that follows until it is closed.
+model Complaint {
+  id          Int              @id @default(autoincrement())
+  campId      Int
+  byId        Int
+  subject     String           @db.VarChar(160)
+  category    String           @db.VarChar(60)
+  priority    String           @default("NORMAL") @db.VarChar(10) // NORMAL | URGENT
+  body        String           @db.Text
+  status      String           @default("OPEN") @db.VarChar(12)   // OPEN | IN_REVIEW | RESOLVED | REJECTED
+  /// Sent up from the camp's oversight member to higher oversight.
+  escalated   Boolean          @default(false)
+  resolution  String?          @db.Text
+  closedById  Int?
+  closedAt    DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  camp        Camp             @relation(fields: [campId], references: [id])
+  replies     ComplaintReply[]
+
+  @@index([campId, status])
+}
+
+model ComplaintReply {
+  id          Int       @id @default(autoincrement())
+  complaintId Int
+  byId        Int
+  body        String    @db.Text
+  createdAt   DateTime  @default(now())
+  complaint   Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  @@index([complaintId])
+}
+
+/// A written oversight report (weekly, monthly, field visit…), sent up to higher oversight and printable.
+model OversightReport {
+  id              Int       @id @default(autoincrement())
+  authorId        Int
+  campId          Int?
+  kind            String    @db.VarChar(30)
+  title           String    @db.VarChar(160)
+  periodFrom      DateTime  @db.Date
+  periodTo        DateTime  @db.Date
+  summary         String    @db.Text
+  findings        String    @db.Text
+  recommendations String    @db.Text
+  /// The camp's figures for the period, frozen when the report is submitted.
+  stats           Json?
+  status          String    @default("DRAFT") @db.VarChar(10) // DRAFT | SUBMITTED | REVIEWED
+  reviewNote      String?   @db.Text
+  reviewedById    Int?
+  reviewedAt      DateTime?
+  submittedAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  camp            Camp?     @relation(fields: [campId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([authorId])
 }
 
 model Person {
@@ -181,9 +390,12 @@ model Person {
   chronic     String?   @db.VarChar(200)
   pregnant    Boolean   @default(false)
   orphan      Boolean   @default(false)
+  /// A photo taken at the camp (stored on disk) to recognise the person at hand-over.
+  photoAt     DateTime?
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   @@index([householdId])
+  @@index([nationalId])
 }
 
 /// Where a household has lived on the platform: one row per stay in a camp (`until` empty = now).
@@ -223,6 +435,8 @@ model ImportBatch {
 model Notification {
   id        Int       @id @default(autoincrement())
   userId    Int
+  /// The camp it is about (null = general): a person only ever sees notes about camps inside their scope.
+  campId    Int?
   kind      String    @db.VarChar(30) // household | import | message | delivery | system
   title     String    @db.VarChar(160)
   body      String    @db.VarChar(400)
@@ -262,6 +476,8 @@ model ConversationMember {
   conversationId Int
   userId         Int
   lastReadAt     DateTime     @default(now())
+  /// «Delete chat» for me: earlier messages are hidden from this user only.
+  clearedAt      DateTime?
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -275,6 +491,9 @@ model Message {
   senderId       Int
   body           String       @db.Text
   createdAt      DateTime     @default(now())
+  editedAt       DateTime?
+  /// Deleted by its author: the text is wiped, the row stays so the thread keeps its shape.
+  deletedAt      DateTime?
   conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
 
@@ -329,6 +548,17 @@ model Project {
   rules      Json
   /// Structured eligibility (see criteriaSchema in @iwaa/shared); empty = defaults for the aid type.
   criteria   Json?
+  /// Published as an announcement: camps are told, prepare their names and submit them for approval.
+  announced  Boolean        @default(false)
+  /// What arrived and who gave it (free text shown to the camps), and the date camps must submit by.
+  note       String?        @db.VarChar(1000)
+  quantity   Int?
+  deadline   DateTime?
+  publishedAt DateTime?
+  createdById Int?
+  /// A camp's own initiative (not central): the camp manager runs it for that camp only; oversight sees it.
+  initiative Boolean        @default(false)
+  campId     Int?
   createdAt  DateTime       @default(now())
   nominations Nomination[]
   org        Organization   @relation(fields: [orgId], references: [id])
@@ -344,6 +574,14 @@ model ProjectQuota {
   quota     Int
   nominated Int     @default(0)
   accepted  Int     @default(0)
+  /// Announcements: PENDING (told) → PREPARING → SUBMITTED → APPROVED, or RETURNED with a note.
+  stage       String    @default("PENDING") @db.VarChar(10)
+  informedAt  DateTime?
+  submittedAt DateTime?
+  submittedBy Int?
+  reviewNote  String?   @db.VarChar(400)
+  reviewedAt  DateTime?
+  reviewedBy  Int?
   project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
   camp      Camp    @relation(fields: [campId], references: [id])
 
@@ -409,4 +647,82 @@ model AuditLog {
   user      User?    @relation(fields: [userId], references: [id])
 
   @@index([createdAt])
+}
+
+/// A supervisor (a head above camp managers) is responsible for several camps.
+model UserCamp {
+  userId Int
+  campId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  camp   Camp @relation(fields: [campId], references: [id], onDelete: Cascade)
+
+  @@id([userId, campId])
+}
+
+/// A one-time code staff hand to a family (as a QR / link) to connect the family's Telegram to its file.
+model PortalLink {
+  id          Int       @id @default(autoincrement())
+  householdId Int
+  code        String    @unique @db.VarChar(20)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdById Int
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+}
+
+/// The camp's notice board: written by the manager, oversight member or data entry; read (and sent on Telegram) to the families.
+model CampPost {
+  id        Int       @id @default(autoincrement())
+  campId    Int
+  /// Only for the families of this section (null = the whole camp).
+  sectionId Int?
+  authorId  Int
+  title     String    @db.VarChar(120)
+  body      String    @db.VarChar(2000)
+  urgent    Boolean   @default(false)
+  pinned    Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  deletedAt DateTime?
+  camp      Camp      @relation(fields: [campId], references: [id])
+  author    User      @relation(fields: [authorId], references: [id])
+
+  @@index([campId, createdAt])
+}
+
+/// A family's message to its camp's oversight member / manager, with the reply.
+model FamilyTicket {
+  id          Int       @id @default(autoincrement())
+  householdId Int
+  campId      Int
+  subject     String    @db.VarChar(120)
+  body        String    @db.VarChar(1500)
+  status      String    @default("OPEN") @db.VarChar(10) // OPEN | ANSWERED
+  reply       String?   @db.VarChar(1500)
+  repliedById Int?
+  repliedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  camp        Camp      @relation(fields: [campId], references: [id])
+
+  @@index([campId, status, createdAt])
+}
+
+/// A family's request to update its file (new member, new phone, pregnancy…). Staff review it; nothing changes without approval.
+model FamilyRequest {
+  id          Int       @id @default(autoincrement())
+  householdId Int
+  campId      Int
+  kind        String    @db.VarChar(20) // PHONE | ADD_MEMBER | PREGNANT | NEWBORN | DEATH | INJURY | MOVE | OTHER
+  /// Structured part (e.g. {phone: "0591234567"}) and the family's own words.
+  data        Json?
+  note        String?   @db.VarChar(1000)
+  status      String    @default("PENDING") @db.VarChar(10) // PENDING | DONE | REJECTED
+  decisionNote String?  @db.VarChar(400)
+  decidedById Int?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  camp        Camp      @relation(fields: [campId], references: [id])
+
+  @@index([campId, status, createdAt])
 }

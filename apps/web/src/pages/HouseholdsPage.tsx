@@ -10,7 +10,7 @@ import { ago, daysSince, get, N } from '../lib/api';
 
 type List = {
   total: number; page: number; pages: number; levels: Record<Level, number>;
-  households: { id: number; code: string; headName: string; nationalId: string; camp: string; size: number; vulnerability: number; femaleHeaded: boolean; lastAidAt: string | null; verification: string }[];
+  households: { id: number; code: string; headName: string; nationalId: string; camp: string; size: number; vulnerability: number; femaleHeaded: boolean; lastAidAt: string | null; verification: string; incomplete?: boolean; residesInCamp?: boolean; polygamous?: boolean; isWife?: boolean; matched?: { name: string; relation: string; nationalId: string } | null }[];
 };
 const TONE = { CRITICAL: 'rose', HIGH: 'amber', MEDIUM: 'sky', LOW: 'pri' } as const;
 
@@ -47,13 +47,15 @@ export function HouseholdsPage() {
       </Hero>
       <div className="chips">
         <form onSubmit={(e) => { e.preventDefault(); set('q', term.trim() || null); }} style={{ display: 'flex', gap: 8, flex: 1, minWidth: 240, maxWidth: 420 }}>
-          <input className="inp" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="الاسم، رقم الهوية، أو الرمز IW-…" style={{ flex: 1 }} />
+          <input className="inp" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="ابحث برقم الهوية (لرب الأسرة أو أي فرد) أو بالاسم" style={{ flex: 1 }} />
           <button className="btn pri" type="submit"><Search size={15} />بحث</button>
         </form>
         <button className={`chipbtn${!level ? ' on' : ''}`} onClick={() => set('level', null)}>الكل <em>{N(all)}</em></button>
         {LEVELS.map((l) => <button key={l} className={`chipbtn${level === l ? ' on' : ''}`} onClick={() => set('level', l)}>{LEVEL_LABEL[l]} <em>{d ? N(d.levels[l]) : ''}</em></button>)}
         <button className={`chipbtn${params.get('stale') ? ' on' : ''}`} onClick={() => set('stale', params.get('stale') ? null : '1')}>بلا مساعدة 30+ يومًا</button>
-        <button className={`chipbtn${params.get('verification') ? ' on' : ''}`} onClick={() => set('verification', params.get('verification') ? null : 'PENDING')}>بانتظار التحقق</button>
+        <button className={`chipbtn${params.get('verification') === 'PENDING' ? ' on' : ''}`} onClick={() => set('verification', params.get('verification') === 'PENDING' ? null : 'PENDING')}>بانتظار الاعتماد</button>
+        <button className={`chipbtn${params.get('verification') === 'REJECTED' ? ' on' : ''}`} onClick={() => set('verification', params.get('verification') === 'REJECTED' ? null : 'REJECTED')}>مرفوضة</button>
+        <button className={`chipbtn${params.get('outside') ? ' on' : ''}`} onClick={() => set('outside', params.get('outside') ? null : '1')}>تقيم خارج المخيم</button>
         <button className={`chipbtn${params.get('incomplete') ? ' on' : ''}`} onClick={() => set('incomplete', params.get('incomplete') ? null : '1')}>ناقصة البيانات</button>
       </div>
       {!d ? <Skeleton h={500} /> : (
@@ -62,7 +64,7 @@ export function HouseholdsPage() {
           <div className="scroll" style={{ opacity: q.isFetching ? 0.6 : 1 }}><table><thead><tr><th>رب الأسرة</th><th>رقم الهوية</th><th>الموقع</th><th>الأفراد</th><th>مؤشر الهشاشة</th><th>آخر مساعدة</th><th>التحقق</th></tr></thead><tbody>
             {d.households.map((h) => (
               <tr key={h.id} className="click" onClick={() => nav(`/households/${h.id}`)}>
-                <td><div className="who"><Avatar name={h.headName} /><div><b>{h.headName}</b><small><span className="mono">{h.code}</span>{h.femaleHeaded ? ' · تعيلها امرأة' : ''}</small></div></div></td>
+                <td><div className="who"><Avatar name={h.headName} /><div><b>{h.headName}{h.polygamous && <span className="poly-badge" style={{ marginInlineStart: 6 }}>{h.isWife ? 'زوجة · متعدد زوجات' : 'متعدد زوجات'}</span>}</b><small>{h.matched ? <span className="match">رقم الهوية <b className="mono">{h.matched.nationalId}</b> ← {h.matched.name} ({h.matched.relation})</span> : <><span className="mono muted">{h.code}</span>{h.femaleHeaded ? ' · تعيلها امرأة' : ''}</>}</small></div></div></td>
                 <td className="mono">{h.nationalId}</td><td>{h.camp}</td><td><b>{h.size}</b></td><td><LevelPill score={h.vulnerability} /></td>
                 <td>{daysSince(h.lastAidAt) > 30 ? <Pill tone="rose">{ago(h.lastAidAt)}</Pill> : <span className="muted">{ago(h.lastAidAt)}</span>}</td>
                 <td>{h.verification === 'VERIFIED' ? <Pill tone="pri"><BadgeCheck size={13} />متحقق</Pill> : <Pill tone="amber" dot>قيد المراجعة</Pill>}</td>

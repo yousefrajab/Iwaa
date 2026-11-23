@@ -92,9 +92,13 @@ export function Progress({ value, tone }: { value: number; tone?: Tone }) {
 
 const PAL = ['#0E9F75', '#1683D8', '#6D4AE0', '#E8930C', '#E0344F', '#0A93A6', '#B5469B', '#4F6D7A'];
 const hash = (s: string) => { let h = 0; for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h; };
-export function Avatar({ name, color, small = true }: { name: string; color?: string; small?: boolean }) {
+/** The person's photo when there is one, otherwise their initials; `online` adds the green «active» dot. */
+export function Avatar({ name, color, small = true, photo, online }: { name: string; color?: string; small?: boolean; photo?: string | null; online?: boolean }) {
   const p = name.replace(/^(أ\.|م\.)\s*/, '').split(' ');
-  return <span className={cx('av', small && 'sm')} style={{ background: color ?? PAL[hash(name) % PAL.length] }}>{(p[0] ?? '').slice(0, 1)}{(p[1] ?? '').slice(0, 1)}</span>;
+  const face = photo
+    ? <span className={cx('av', small && 'sm')} style={{ background: 'var(--surface-2)', padding: 0, overflow: 'hidden' }}><img src={photo} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /></span>
+    : <span className={cx('av', small && 'sm')} style={{ background: color ?? PAL[hash(name) % PAL.length] }}>{(p[0] ?? '').slice(0, 1)}{(p[1] ?? '').slice(0, 1)}</span>;
+  return online === undefined ? face : <span className="av-wrap">{face}{online && <i className="av-on" aria-label="نشط الآن" />}</span>;
 }
 
 export function Skeleton({ h = 120 }: { h?: number }) { return <div className="skeleton" style={{ height: h }} />; }

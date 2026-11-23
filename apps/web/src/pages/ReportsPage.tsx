@@ -17,7 +17,7 @@ type Report = {
   histogram: { bucket: string; count: number }[];
   monthly: { month: string; deliveries: number; households: number }[];
   byType: { aidType: AidType; label: string; count: number }[];
-  byDonor: { name: string; count: number; budget: number }[];
+  byDonor: { name: string; count: number }[];
   registrations: { month: string; count: number }[];
   verification: Record<string, number>;
   camps: { id: number; name: string; org: string; region: string; capacity: number; households: number; persons: number; critical: number; deliveries: number; perHousehold: number; sqm: number; perTap: number; perLatrine: number }[];
@@ -97,7 +97,7 @@ export function ReportsPage() {
 
           <div className="grid g-11">
             <Card title="التسليمات حسب الجهة الممولة" Icon={HandHeart} tone="teal">
-              {r.byDonor.length ? <HBars data={r.byDonor.map((d) => ({ label: d.name, value: d.count, sub: `ميزانية المشاريع $${N(d.budget)}` }))} color="var(--teal)" /> : <div className="empty">لا بيانات.</div>}
+              {r.byDonor.length ? <HBars data={r.byDonor.map((d) => ({ label: d.name, value: d.count }))} color="var(--teal)" /> : <div className="empty">لا بيانات.</div>}
             </Card>
             <Card title="تسجيل الأسر شهريًا" hint="آخر 12 شهرًا" Icon={UserPlus} tone="sky">
               <Bars data={r.registrations.slice(-12).map((m) => ({ label: monthName(m.month), value: m.count }))} color="gradient" height={210} />

@@ -1,6 +1,7 @@
-import { deriveFamily, householdSchema, isLiving, missingFields, type HouseholdInput } from '@iwaa/shared';
+import { CAMP_POSITIONS, nameKey, nameParts, registrationIssues, deriveFamily, householdSchema, isLiving, missingFields, type HouseholdInput } from '@iwaa/shared';
 import { prisma } from '../db.ts';
 import { learnFromHousehold } from './civil.ts';
+import { campMonitors, sectionAt } from './geo.ts';
 import { campStaff, notify } from './notify.ts';
 import type { SessionUser } from '../lib/auth.ts';
 import { scopedCampIds } from '../lib/auth.ts';
@@ -14,7 +15,7 @@ export async function nextCode(offset = 0) {
 }
 
 /** A tent position inside the camp when none was picked on the map: near the centre, spread a little. */
-function placeInCamp(camp: { latitude: number; longitude: number; areaSqm: number }) {
+export function placeInCamp(camp: { latitude: number; longitude: number; areaSqm: number }) {
   const r = Math.sqrt((camp.areaSqm * 2.4) / Math.PI) * 0.6;
   const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r;
   return {
@@ -27,13 +28,65 @@ function placeInCamp(camp: { latitude: number; longitude: number; areaSqm: numbe
  * Creates a household or replaces an existing one's details and members. Checks that the camp is in the
  * user's scope, that the head is listed among the members, and that no other household uses the ID.
  */
+/** A family registered from outside the camp because of a camp role is also listed in the camp's staff roster. */
+export async function syncOutsideStaff(byId: number, householdId: number) {
+  const h = await prisma.household.findFirst({ where: { id: householdId } });
+  if (!h) return;
+  const link = await prisma.campStaff.findFirst({ where: { householdId } });
+  const isPosition = !h.residesInCamp && h.outsideRole && (CAMP_POSITIONS as readonly string[]).includes(h.outsideRole) && h.outsideRole !== 'أخرى';
+  if (isPosition) {
+    const data = { campId: h.campId, name: h.headName, nationalId: h.headNationalId, phone: h.phone, position: h.outsideRole!, livesInCamp: false, householdId: h.id, active: true };
+    if (link) await prisma.campStaff.update({ where: { id: link.id }, data });
+    else await prisma.campStaff.create({ data: { ...data, byId, note: 'أُضيف تلقائيًا من تسجيل الأسرة (مقيم خارج المخيم)' } });
+  } else if (link && h.residesInCamp && !link.livesInCamp) {
+    await prisma.campStaff.update({ where: { id: link.id }, data: { livesInCamp: true } });
+  }
+}
+
 export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?: number, source: 'form' | 'import' = 'form') {
   const input = householdSchema.parse(raw);
   const camps = await scopedCampIds(user);
   if (!camps.includes(input.campId)) throw new HttpError(403, 'هذا المخيم خارج نطاق صلاحياتك.');
   if (!input.members.some((m) => m.relation === 'رب الأسرة')) throw new HttpError(422, 'يجب أن يكون رب الأسرة ضمن قائمة الأفراد.');
-  const clash = await prisma.household.findFirst({ where: { headNationalId: input.headNationalId, ...(id ? { NOT: { id } } : {}) }, include: { camp: true } });
-  if (clash) throw new HttpError(409, `رقم الهوية ${input.headNationalId} مسجّل لأسرة أخرى (${clash.code} في ${clash.camp.name}).`);
+  // The head's ID may belong to no other family — including one in the trash (restore it instead).
+  const clash = await prisma.household.findFirst({ where: { headNationalId: input.headNationalId, OR: [{ deletedAt: null }, { deletedAt: { not: null } }], ...(id ? { NOT: { id } } : {}) }, include: { camp: true } });
+  if (clash) throw new HttpError(409, clash.deletedAt
+    ? `رقم الهوية ${input.headNationalId} لأسرة في المحذوفات (${clash.code} — ${clash.camp.name}). استرجعها من المحذوفات بدل تسجيلها من جديد.`
+    : `رقم الهوية ${input.headNationalId} مسجّل لأسرة أخرى (${clash.code} في ${clash.camp.name}).`);
+  // A person belongs to one family only.
+  const memberIds = input.members.map((m) => (m.relation === 'رب الأسرة' ? input.headNationalId : m.nationalId)).filter((x): x is string => !!x);
+  const taken = await prisma.person.findFirst({ where: { nationalId: { in: memberIds }, ...(id ? { householdId: { not: id } } : {}) }, include: { household: { include: { camp: true } } } });
+  if (taken) throw new HttpError(409, `${taken.name} (${taken.nationalId}) مسجّل في أسرة أخرى: ${taken.household.headName} — ${taken.household.code} في ${taken.household.camp.name}.`);
+  // Imports too: a new family's people must all have four-part names (the form checks this itself).
+  if (source === 'import' && !id) {
+    const short = input.members.find((m) => nameParts(m.name) < 4);
+    if (short) throw new HttpError(422, `الاسم «${short.name}» ليس رباعيًا: يجب أن يكون الاسم + الأب + الجد + العائلة.`);
+  }
+  // The same full (four-part) name cannot belong to two people on the platform: it catches a person registered twice.
+  if (source === 'form') {
+    // Only names that are new to this family are checked: editing an existing record never trips over its old names.
+    const had = new Set(id ? (await prisma.person.findMany({ where: { householdId: id }, select: { name: true } })).map((p) => nameKey(p.name)) : []);
+    for (const m of input.members) {
+      if (nameParts(m.name) < 4 || had.has(nameKey(m.name))) continue;
+      const parts = nameKey(m.name).split(' ');
+      const same = await prisma.person.findMany({ where: { name: { contains: parts[0]! }, AND: [{ name: { contains: parts[parts.length - 1]! } }], ...(id ? { householdId: { not: id } } : {}) }, include: { household: { include: { camp: { select: { name: true } } } } }, take: 60 });
+      const hit = same.find((p) => nameKey(p.name) === nameKey(m.name));
+      if (hit) throw new HttpError(409, `الاسم «${m.name.trim()}» مسجّل مسبقًا لشخص آخر: أسرة ${hit.household.headName} (${hit.household.code} — ${hit.household.camp.name}). الاسم الرباعي لا يتكرر؛ إن كان نفس الشخص فافتح أسرته بدل تسجيله من جديد.`);
+    }
+  }
+  if (!input.residesInCamp && !input.outsideRole) throw new HttpError(422, 'حدّد دور الأسرة المسجّلة من خارج المخيم.');
+  // Registering by hand must be complete and correct before it goes to oversight (imports may arrive incomplete).
+  if (source === 'form') {
+    // IDs already on file are not re-checked (only newly typed ones must carry a valid check digit).
+    const onFile = new Set<string>();
+    if (id) {
+      const before = await prisma.household.findFirst({ where: { id }, select: { headNationalId: true, members: { select: { nationalId: true } } } });
+      for (const x of [before?.headNationalId, ...(before?.members.map((m) => m.nationalId) ?? [])]) if (x) onFile.add(x);
+    }
+    const oldNames = new Set(id ? (await prisma.person.findMany({ where: { householdId: id }, select: { name: true } })).map((p) => nameKey(p.name)) : []);
+    const { errors } = registrationIssues({ ...input, isWife: !!(input.husbandNationalId || input.husbandName), members: input.members.map((m) => ({ ...m, birthYear: m.birthDate ? m.birthDate.getFullYear() : m.birthYear })) }, onFile, oldNames);
+    if (errors.length) throw new HttpError(422, `لا يمكن الحفظ قبل تصحيح ${errors.length === 1 ? 'ما يلي' : `${errors.length} أمور`}: ${errors.join(' • ')}`);
+  }
 
   const camp = await prisma.camp.findUniqueOrThrow({ where: { id: input.campId } });
   const existing = id ? await prisma.household.findFirst({ where: { id, campId: { in: camps } } }) : null;
@@ -44,11 +97,14 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
   const previous = existing ? await prisma.person.findMany({ where: { householdId: existing.id }, select: { nationalId: true, name: true, joinedOn: true } }) : [];
   const members = deriveFamily(input.members.map(({ id: _id, ...m }) => ({ ...m, birthYear: m.birthDate ? m.birthDate.getFullYear() : m.birthYear })))
     .map((m) => ({ ...m, joinedOn: previous.find((p) => (m.nationalId && p.nationalId === m.nationalId) || p.name === m.name)?.joinedOn ?? new Date() }));
-  const missing = missingFields({ phone: input.phone, members });
+  const missing = missingFields({ phone: input.phone, members: members.map((m) => (m.relation === 'رب الأسرة' && !m.nationalId ? { ...m, nationalId: input.headNationalId } : m)) });
   const data = {
-    campId: input.campId, headName: input.headName, headNationalId: input.headNationalId, phone: input.phone, altPhone: input.altPhone, femaleHeaded: input.femaleHeaded,
+    campId: input.campId, headName: input.headName, headNationalId: input.headNationalId, husbandName: input.husbandNationalId ? input.husbandName : null, husbandNationalId: input.husbandNationalId, phone: input.phone, altPhone: input.altPhone, femaleHeaded: input.femaleHeaded,
     noIncome: input.noIncome, origin: input.origin, displacedOn: input.displacedOn, shelterUnit: input.shelterUnit, ...pos,
     size: members.filter(isLiving).length, missing, incomplete: missing.length > 0,
+    residesInCamp: input.residesInCamp, outsideRole: input.residesInCamp ? null : input.outsideRole, outsideNote: input.residesInCamp ? null : input.outsideNote,
+    // Any change to a family goes back to the camp's oversight member for approval.
+    ...(existing ? { verification: 'PENDING' as const } : {}),
   };
 
   const saved = await prisma.$transaction(async (tx) => {
@@ -65,15 +121,103 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
     return tx.household.create({ data: { ...data, code: await nextCode(), verification: 'PENDING', createdById: user.id, members: { create: members }, residences: { create: { campId: input.campId, byId: user.id } } } });
   });
   await rescore(saved.id);
+  await linkPolygamy(saved.id, existing?.husbandHouseholdId ?? null);
   await prisma.auditLog.create({ data: { userId: user.id, action: existing ? 'household.update' : `household.create.${source}`, entity: 'household', entityId: saved.id, data: { code: saved.code, members: members.length } } });
   void learnFromHousehold(saved.id);
+  // File the tent under the section drawn around it.
+  const sectionId = await sectionAt(input.campId, saved.latitude, saved.longitude);
+  if (sectionId && sectionId !== saved.sectionId) await prisma.household.update({ where: { id: saved.id }, data: { sectionId } });
+  await syncOutsideStaff(user.id, saved.id);
+  // Missing data: tell whoever can fix it, and open the family at the first thing to fix when they click.
+  if (missing.length && source === 'import') {
+    // Imports report once per file (see the importer); here only the family's own record is flagged.
+  } else if (missing.length) {
+    void notify([user.id], { campId: input.campId, kind: 'household', title: `بيانات ناقصة: أسرة ${input.headName}`, body: `${missing.slice(0, 3).join('، ')}${missing.length > 3 ? ` و${missing.length - 3} أخرى` : ''} — اضغط لاستكمالها.`, link: `/households/${saved.id}/edit?fix=1` });
+  }
+  if (existing && existing.verification !== 'PENDING') {
+    void notify(await campMonitors(input.campId), { campId: input.campId, kind: 'household', title: `تعديل على أسرة ${existing.verification === 'VERIFIED' ? 'معتمدة' : 'مرفوضة'} — بانتظار اعتمادك`, body: `عدّل ${user.name} بيانات أسرة ${input.headName} (${saved.code}).`, link: `/households/${saved.id}` });
+  }
   if (!existing && source === 'form') {
     const camp = await prisma.camp.findUnique({ where: { id: input.campId }, select: { name: true } });
-    void notify(await campStaff(input.campId, user.id), { kind: 'household', title: `أسرة جديدة في ${camp?.name ?? 'المخيم'}`, body: `سجّل ${user.name} أسرة ${input.headName} (${members.length} أفراد) — بانتظار التحقق.`, link: `/households/${saved.id}` });
+    void notify(await campStaff(input.campId, user.id), { campId: input.campId, kind: 'household', title: `أسرة جديدة في ${camp?.name ?? 'المخيم'}`, body: `سجّل ${user.name} أسرة ${input.headName} (${members.length} أفراد) — بانتظار اعتماد الرقابة.`, link: `/households/${saved.id}` });
+    void notify(await campMonitors(input.campId), { campId: input.campId, kind: 'household', title: `أسرة جديدة بانتظار الاعتماد — ${camp?.name ?? ''}`, body: `${input.headName} (${members.length} أفراد)، سجّلها ${user.name}.`, link: '/oversight?tab=families' });
   } else if (existing && existing.campId !== input.campId) {
     const [from, to] = await Promise.all([prisma.camp.findUnique({ where: { id: existing.campId } }), prisma.camp.findUnique({ where: { id: input.campId } })]);
     const who = new Set([...(await campStaff(existing.campId, user.id)), ...(await campStaff(input.campId, user.id))]);
     void notify(who, { kind: 'household', title: 'انتقال أسرة بين المخيمات', body: `انتقلت أسرة ${input.headName} من ${from?.name ?? '—'} إلى ${to?.name ?? '—'}.`, link: `/households/${saved.id}` });
   }
-  return prisma.household.findUniqueOrThrow({ where: { id: saved.id } });
+  const out = await prisma.household.findUniqueOrThrow({ where: { id: saved.id } });
+  // What the screen needs to say right away: was it new, was it already approved/rejected, what is still missing.
+  return Object.assign(out, { created: !existing, wasVerification: existing?.verification ?? null, missingCount: missing.length });
+}
+
+/**
+ * Turns what a person typed or scanned into a household: its IW- code, or the 9-digit ID number of the
+ * head or any member (children included). Returns the household or null.
+ */
+export async function findByCodeOrId(input: string) {
+  const v = input.trim().toUpperCase();
+  if (/^IW-\d{4,6}$/.test(v)) return prisma.household.findUnique({ where: { code: v } });
+  if (/^\d{9}$/.test(v)) {
+    const head = await prisma.household.findFirst({ where: { headNationalId: v } });
+    if (head) return head;
+    const p = await prisma.person.findFirst({ where: { nationalId: v }, select: { householdId: true } });
+    return p ? prisma.household.findFirst({ where: { id: p.householdId } }) : null;
+  }
+  return null;
+}
+
+
+/**
+ * Polygamy links, kept in step on every save. A wife's household names her husband (by ID); when he is registered in
+ * another household (as its head or a member) the two are linked, and every household of the marriage is marked
+ * `polygamous`. Works in either order: registering the husband's household later links the wives already waiting.
+ */
+export async function linkPolygamy(hid: number, previousHusbandHh: number | null = null) {
+  const h = await prisma.household.findUnique({ where: { id: hid }, include: { members: { select: { nationalId: true } } } });
+  if (!h) return;
+  const mine = [h.headNationalId, ...h.members.map((m) => m.nationalId)].filter((x): x is string => !!x);
+  // (a) This is a wife's household: find the household where her husband is registered.
+  let husbandHh: number | null = null;
+  if (h.husbandNationalId) {
+    const a = await findByCodeOrId(h.husbandNationalId);
+    if (a && a.id !== h.id) husbandHh = a.id;
+  }
+  // (b) This household holds a husband: link the wives already registered that name him.
+  const wives = await prisma.household.findMany({ where: { husbandNationalId: { in: mine }, NOT: { id: h.id } }, select: { id: true } });
+  if (wives.length) await prisma.household.updateMany({ where: { id: { in: wives.map((w) => w.id) } }, data: { husbandHouseholdId: h.id, polygamous: true } });
+  await prisma.household.update({ where: { id: h.id }, data: { husbandHouseholdId: husbandHh, polygamous: !!h.husbandNationalId || wives.length > 0 } });
+  // The husband's household is polygamous too (and stops being, if its last wife was unlinked).
+  for (const other of new Set([husbandHh, previousHusbandHh].filter((x): x is number => !!x))) {
+    const o = await prisma.household.findUnique({ where: { id: other }, include: { members: { select: { nationalId: true } } } });
+    if (!o) continue;
+    const ids = [o.headNationalId, ...o.members.map((m) => m.nationalId)].filter((x): x is string => !!x);
+    const n = await prisma.household.count({ where: { husbandNationalId: { in: ids }, NOT: { id: o.id } } });
+    await prisma.household.update({ where: { id: o.id }, data: { polygamous: n > 0 || !!o.husbandNationalId } });
+  }
+}
+
+/** The marriage this household belongs to (null when it is not polygamous): the husband and the other households. */
+export async function polygamyOf(h: { id: number; headName: string; headNationalId: string; husbandName: string | null; husbandNationalId: string | null }, members: { name: string; nationalId: string | null }[], scope: number[]) {
+  const mine = [h.headNationalId, ...members.map((m) => m.nationalId)].filter((x): x is string => !!x);
+  let husbandId = h.husbandNationalId;
+  if (!husbandId) husbandId = (await prisma.household.findFirst({ where: { husbandNationalId: { in: mine }, NOT: { id: h.id } }, select: { husbandNationalId: true } }))?.husbandNationalId ?? null;
+  if (!husbandId) return null;
+  const [wives, hub] = await Promise.all([
+    prisma.household.findMany({ where: { husbandNationalId: husbandId, NOT: { id: h.id } }, include: { camp: { select: { name: true } } } }),
+    findByCodeOrId(husbandId),
+  ]);
+  const hubOther = hub && hub.id !== h.id ? hub : null;
+  const name = h.husbandNationalId ? h.husbandName ?? hubOther?.headName ?? '' : husbandId === h.headNationalId ? h.headName : members.find((m) => m.nationalId === husbandId)?.name ?? '';
+  const others = [
+    ...(hubOther ? [{ h: hubOther, camp: (await prisma.camp.findUnique({ where: { id: hubOther.campId }, select: { name: true } }))?.name ?? '', role: 'أسرة الزوج' }] : []),
+    ...wives.map((w) => ({ h: w, camp: w.camp.name, role: 'أسرة زوجة' })),
+  ];
+  const visible = others.filter((o) => scope.includes(o.h.campId));
+  return {
+    husband: { name, nationalId: husbandId, isThis: husbandId === h.headNationalId || members.some((m) => m.nationalId === husbandId) },
+    isWife: !!h.husbandNationalId,
+    others: visible.map((o) => ({ id: o.h.id, code: o.h.code, headName: o.h.headName, size: o.h.size, camp: o.camp, role: o.role })),
+    hidden: others.length - visible.length,
+  };
 }

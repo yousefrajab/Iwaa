@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import cookieParser from 'cookie-parser';
 import express from 'express';
 import helmet from 'helmet';
@@ -6,8 +8,18 @@ import { attachUser, requireUser, scopedCampIds } from './lib/auth.ts';
 import { errorHandler, notFoundHandler } from './lib/errors.ts';
 import { subscribe } from './lib/events.ts';
 import { authRouter } from './routes/auth.ts';
+import { familyRouter } from './routes/family.ts';
+import { receivedRouter } from './routes/received.ts';
+import { photosRouter } from './routes/photos.ts';
+import { profileRouter } from './routes/profile.ts';
+import { boardRouter } from './routes/board.ts';
 import { aidRouter } from './routes/aid.ts';
+import { announceRouter } from './routes/announce.ts';
+import { initiativeRouter } from './routes/initiative.ts';
 import { campsRouter } from './routes/camps.ts';
+import { financeRouter, intakeRouter } from './routes/ledger.ts';
+import { oversightRouter } from './routes/oversight.ts';
+import { complaintsRouter, oversightReportsRouter } from './routes/oversight-work.ts';
 import { chatRouter } from './routes/chat.ts';
 import { civilRouter } from './routes/civil.ts';
 import { notificationsRouter } from './routes/notifications.ts';
@@ -38,14 +50,18 @@ export function createApp() {
   });
   api.use('/auth', authRouter);
   api.use('/public', publicRouter);
+  api.use('/family', familyRouter);
   api.use(requireUser);
   api.get('/events', async (req, res) => {
-    subscribe(req, res, req.user!.id, req.user!.role === 'PLATFORM_ADMIN' ? null : await scopedCampIds(req.user!));
+    const uid = req.user!.id;
+    subscribe(req, res, uid, req.user!.role === 'PLATFORM_ADMIN' ? null : await scopedCampIds(req.user!), () => { void prisma.user.update({ where: { id: uid }, data: { lastSeenAt: new Date() } }).catch(() => {}); });
   });
   api.use('/dashboard', dashboardRouter);
   api.use('/map', mapRouter);
   api.use('/camps', campsRouter);
   api.use('/households', householdsRouter);
+  api.use('/projects', initiativeRouter);
+  api.use('/projects', announceRouter);
   api.use('/projects', aidRouter);
   api.use('/projects', projectsRouter);
   api.use('/data', transferRouter);
@@ -56,8 +72,24 @@ export function createApp() {
   api.use('/notifications', notificationsRouter);
   api.use('/chat', chatRouter);
   api.use('/civil', civilRouter);
+  api.use('/finance', financeRouter);
+  api.use('/intake', intakeRouter);
+  api.use('/oversight/reports', oversightReportsRouter);
+  api.use('/oversight', oversightRouter);
+  api.use('/complaints', complaintsRouter);
+  api.use('/board', boardRouter);
+  api.use('/received', receivedRouter);
+  api.use('/photos', photosRouter);
+  api.use('/profile', profileRouter);
 
   app.use('/api/v1', attachUser, api);
+
+  // The built web app (apps/web/dist), when it exists: one address serves the site and the API (demo / deployment).
+  const dist = resolve(import.meta.dirname, '../../web/dist');
+  if (existsSync(join(dist, 'index.html'))) {
+    app.use(express.static(dist, { maxAge: '1h', setHeaders: (res, file) => { if (/[\/]assets[\/]/.test(file)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); } }));
+    app.get(/^\/(?!api\/|assets\/).*/, (_req, res) => { res.setHeader('Cache-Control', 'no-cache'); res.sendFile(join(dist, 'index.html')); });
+  }
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

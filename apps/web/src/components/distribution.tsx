@@ -21,10 +21,10 @@ const slotFmt = (d: string) => new Date(d).toLocaleString('ar-EG-u-nu-latn', { w
 const put = (path: string, body: unknown) => fetch(`/api/v1${path}`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new ApiError(r.status, d.error, d.fields); return d; });
 
 /** The whole distribution flow of one project, camp by camp. */
-export function Distribution({ projectId, stage, orgId, quotas }: { projectId: number; stage: ProjectStage; orgId: number; quotas: Quota[] }) {
+export function Distribution({ projectId, stage, orgId, quotas, announced, canEdit }: { projectId: number; stage: ProjectStage; orgId: number; quotas: Quota[]; announced?: boolean; canEdit?: boolean }) {
   const { user } = useSession();
   const manage = can(user?.role, 'aid.manage');
-  const editor = user?.role === 'PLATFORM_ADMIN' || (user?.role === 'ORG_ADMIN' && user.org?.id === orgId);
+  const editor = canEdit ?? (user?.role === 'PLATFORM_ADMIN' || (user?.role === 'ORG_ADMIN' && user.org?.id === orgId));
   const [camp, setCamp] = useState(quotas[0]?.campId ?? 0);
   const qc = useQueryClient();
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['aid', projectId] }); void qc.invalidateQueries({ queryKey: ['projects'] }); };
@@ -35,7 +35,7 @@ export function Distribution({ projectId, stage, orgId, quotas }: { projectId: n
       <Rules projectId={projectId} editable={editor} />
       <Card title="كشف المستفيدين" hint="ترشيح تلقائي بالشروط ← مراجعة واعتماد ← مواعيد ← إبلاغ الأسر ← كشف التسليم" Icon={ListChecks} tone="violet"
         right={quotas.length > 1 && <select className="inp" value={camp} onChange={(e) => setCamp(Number(e.target.value))}>{quotas.map((q) => <option key={q.campId} value={q.campId}>{q.camp}</option>)}</select>}>
-        {camp ? <CampList key={camp} projectId={projectId} campId={camp} stage={stage} manage={manage} changed={refresh} /> : <div className="empty">لا مخيمات ضمن نطاقك في هذا المشروع.</div>}
+        {camp ? <CampList key={camp} projectId={projectId} campId={camp} stage={stage} manage={manage} announced={!!announced} changed={refresh} /> : <div className="empty">لا مخيمات ضمن نطاقك في هذا المشروع.</div>}
       </Card>
     </>
   );
@@ -116,7 +116,10 @@ function Num({ label, v, set, min = 0, max, dis, hint }: { label: string; v: num
   return <label className="fld"><span>{label}{hint && <small className="muted"> · {hint}</small>}</span><input className="inp num" type="number" min={min} max={max} value={v} disabled={dis} onChange={(e) => set(Math.max(min, Math.min(max, Number(e.target.value) || 0)))} /></label>;
 }
 
-function CampList({ projectId, campId, stage, manage, changed }: { projectId: number; campId: number; stage: ProjectStage; manage: boolean; changed: () => void }) {
+function CampList({ projectId, campId, stage, manage, announced, changed }: { projectId: number; campId: number; stage: ProjectStage; manage: boolean; announced: boolean; changed: () => void }) {
+  const { user } = useSession();
+  // On an announced aid the camp prepares names and submits; the publisher approves.
+  const selfApprove = !(announced && user?.role === 'CAMP_MANAGER');
   const qc = useQueryClient();
   const [status, setStatus] = useState<NominationStatus | ''>('');
   const [q, setQ] = useState('');
@@ -148,7 +151,7 @@ function CampList({ projectId, campId, stage, manage, changed }: { projectId: nu
 
       <div className="aid-actions">
         {canNominate && <button className="btn pri" disabled={run.isPending} onClick={() => run.mutate()}><Sparkles size={16} /> {run.isPending ? 'جارٍ الترشيح…' : listed ? 'إعادة الترشيح بالشروط' : 'ترشيح تلقائي بالشروط'}</button>}
-        {manage && !!d?.counts.NOMINATED && <button className="btn" disabled={approve.isPending} onClick={() => approve.mutate(undefined)}><CheckCheck size={16} /> اعتماد كل المرشحة ({N(d.counts.NOMINATED)})</button>}
+        {manage && selfApprove && !!d?.counts.NOMINATED && <button className="btn" disabled={approve.isPending} onClick={() => approve.mutate(undefined)}><CheckCheck size={16} /> اعتماد كل المرشحة ({N(d.counts.NOMINATED)})</button>}
         {manage && <button className={cx('btn', panel === 'add' && 'on')} onClick={() => setPanel(panel === 'add' ? null : 'add')}><Plus size={16} /> إضافة أسرة</button>}
         {manage && !!d?.counts.APPROVED && <button className={cx('btn', panel === 'schedule' && 'on')} onClick={() => setPanel(panel === 'schedule' ? null : 'schedule')}><CalendarClock size={16} /> المواعيد</button>}
         {!!d?.counts.APPROVED && <button className={cx('btn', panel === 'notices' && 'on')} onClick={() => setPanel(panel === 'notices' ? null : 'notices')}><MessageCircle size={16} /> إبلاغ الأسر</button>}
@@ -186,7 +189,7 @@ function CampList({ projectId, campId, stage, manage, changed }: { projectId: nu
                   <td><Pill tone={STATUS_TONE[r.status]} dot>{NOMINATION_LABEL[r.status]}</Pill></td>
                   {manage && (
                     <td className="acts">
-                      {r.status === 'NOMINATED' && <button className="ib sm" title="اعتماد" onClick={() => approve.mutate([r.id])}><CheckCheck size={15} /></button>}
+                      {selfApprove && r.status === 'NOMINATED' && <button className="ib sm" title="اعتماد" onClick={() => approve.mutate([r.id])}><CheckCheck size={15} /></button>}
                       {(r.status === 'NOMINATED' || r.status === 'APPROVED') && <button className="ib sm" title="استبعاد" onClick={() => { const note = prompt('سبب الاستبعاد:'); if (note?.trim()) act.mutate({ id: r.id, action: 'exclude', note }); }}><UserX size={15} /></button>}
                       {r.status === 'EXCLUDED' && <button className="ib sm" title="إرجاع للترشيح" onClick={() => act.mutate({ id: r.id, action: 'restore' })}><RotateCcw size={15} /></button>}
                     </td>

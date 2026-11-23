@@ -4,19 +4,24 @@ import { Baby, BadgeCheck, CircleAlert, Clock, HandHeart, MapPin, Pencil, Person
 import { useSession } from '../lib/session';
 import { Link, useParams } from 'react-router';
 import { Gauge } from '../components/charts';
+import { PortalCard } from '../components/portal-card';
+import { deletePhoto, PhotoEditor, putPhoto } from '../components/photo';
+import { LifeActions, LifeTimeline, StatusBanner } from '../components/household-life';
 import { QrCode as HouseholdQr } from '../components/qr';
 import { BaseMap, CampAreas, HouseholdDots } from '../components/maps';
 import { Avatar, Card, ErrorBox, Ico, LevelPill, Pill, Skeleton, type Tone } from '../components/ui';
 import { dateAr, get, N } from '../lib/api';
+import { flash } from '../lib/live';
 
 type Detail = {
-  household: { id: number; code: string; headName: string; nationalId: string; phone: string; altPhone: string | null; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string | null; shelterUnit: string | null; latitude: number; longitude: number; verification: string; lastAidAt: string | null; createdAt: string; createdBy: string | null; missing: string[]; camp: { id: number; name: string; boundary: GeoJSON.Polygon; org: string } };
+  household: { id: number; code: string; headName: string; nationalId: string; phone: string; altPhone: string | null; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string | null; shelterUnit: string | null; latitude: number; longitude: number; verification: string; verifyNote: string | null; verifiedAt: string | null; verifiedBy: string | null; residesInCamp: boolean; outsideRole: string | null; outsideNote: string | null; deletedAt: string | null; deleteReason: string | null; section: { id: number; name: string; color: string } | null; lastAidAt: string | null; createdAt: string; createdBy: string | null; missing: string[]; camp: { id: number; name: string; boundary: GeoJSON.Polygon; org: string } };
   vulnerability: { score: number; parts: { label: string; points: number }[] };
   ages: { label: string; count: number }[];
   residences: { id: number; camp: string; since: string; until: string | null; by: string | null }[];
-  members: { id: number; name: string; sex: string; age: number; birthDate: string | null; lifeStatus: string; joinedOn: string; nationalId: string | null; relation: string; maritalStatus: string | null; injury: string | null; disability: string | null; chronic: string | null; pregnant: boolean; orphan: boolean }[];
+  members: { photo?: string | null; id: number; name: string; sex: string; age: number; birthDate: string | null; lifeStatus: string; joinedOn: string; nationalId: string | null; relation: string; maritalStatus: string | null; injury: string | null; disability: string | null; chronic: string | null; pregnant: boolean; orphan: boolean }[];
   deliveries: { id: number; at: string; method: string; project: string; aidType: AidType; unit: string; donor: string }[];
   openProjects: { id: number; name: string }[];
+  polygamy: { husband: { name: string; nationalId: string; isThis: boolean }; isWife: boolean; others: { id: number; code: string; headName: string; size: number; camp: string; role: string }[]; hidden: number } | null;
 };
 const AID_TONE: Record<AidType, Tone> = { FOOD: 'pri', SHELTER: 'sky', WATER: 'teal', HYGIENE: 'violet', BABY: 'rose', CLOTHES: 'amber', CASH: 'violet' };
 const METHOD = { QR: 'مسح QR', SMS: 'رمز SMS', SIGNATURE: 'توقيع' } as const;
@@ -27,13 +32,19 @@ export function HouseholdPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['household', id], queryFn: () => get<Detail>(`/households/${id}`) });
   const verify = useMutation({
-    mutationFn: async (verification: string) => { const r = await fetch(`/api/v1/households/${id}/verification`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ verification }) }); if (!r.ok) throw new Error('تعذّر الحفظ'); },
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['household', id] }),
+    mutationFn: async ({ verification, note }: { verification: string; note?: string }) => { const r = await fetch(`/api/v1/households/${id}/verification`, { method: 'PATCH', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ verification, note }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error ?? 'تعذّر الحفظ'); },
+    onSuccess: (_d, v) => {
+      if (v.verification === 'VERIFIED') flash('ok', 'اعتُمدت الأسرة ✓', 'صارت مؤهلة للمساعدات وأُبلغ مسجّلها.');
+      else if (v.verification === 'REJECTED') flash('warn', 'رُفضت الأسرة', 'أُبلغ مسجّلها بالسبب ليصحّحها.');
+      else flash('ok', 'تم تحديث حالة الأسرة', '');
+      void qc.invalidateQueries({ queryKey: ['household', id] }); void qc.invalidateQueries({ queryKey: ['timeline'] });
+    },
   });
   const canEdit = can(user?.role, 'households.write');
+  const canVerify = can(user?.role, 'households.verify');
   if (q.isError) return <ErrorBox error={q.error} />;
   if (!q.data) return <><Skeleton h={180} /><Skeleton h={400} /></>;
-  const { household: h, vulnerability: v, members, deliveries, openProjects, ages, residences } = q.data;
+  const { household: h, vulnerability: v, members, deliveries, openProjects, ages, residences, polygamy } = q.data;
   const living = members.filter((m) => m.lifeStatus !== 'متوفى');
 
   return (
@@ -45,22 +56,28 @@ export function HouseholdPage() {
           <span style={{ marginTop: -44, border: '4px solid var(--surface)', borderRadius: 26 }}><span className="av" style={{ width: 88, height: 88, borderRadius: 22, fontSize: 28, background: '#0E9F75' }}>{h.headName.slice(0, 1)}</span></span>
           <div style={{ flex: 1, minWidth: 240 }}>
             <h1 className="font-display" style={{ margin: 0, fontSize: 25 }}>{h.headName}</h1>
-            <div className="muted" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}><span className="mono">{h.code}</span>·<Link className="link" to={`/camps/${h.camp.id}`}>{h.camp.name}</Link>{h.shelterUnit && <>·<span>{h.shelterUnit}</span></>}<LevelPill score={v.score} />{h.femaleHeaded && <Pill tone="violet">تعيلها امرأة</Pill>}</div>
+            <div className="muted" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}><span className="mono">{h.code}</span>·<Link className="link" to={`/camps/${h.camp.id}`}>{h.camp.name}</Link>{h.section && <span className="sec-chip" style={{ background: h.section.color }}>القاطع {h.section.name}</span>}{h.shelterUnit && <>·<span>{h.shelterUnit}</span></>}<LevelPill score={v.score} />{h.femaleHeaded && <Pill tone="violet">تعيلها امرأة</Pill>}</div>
             <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>سجّلها: <b style={{ color: 'var(--ink)' }}>{h.createdBy ?? 'غير معروف'}</b> · {dateAr(h.createdAt)}</div>
           </div>
           <div className="chips no-print">
-            {canEdit && h.verification !== 'VERIFIED' && <button className="btn" disabled={verify.isPending} onClick={() => verify.mutate('VERIFIED')}><BadgeCheck size={15} color="var(--pri)" />تأكيد التحقق</button>}
-            {canEdit && <Link className="btn" to={`/households/${h.id}/edit`}><Pencil size={15} />تعديل البيانات</Link>}
+            <LifeActions id={h.id} campId={h.camp.id} deleted={!!h.deletedAt} done={() => { void qc.invalidateQueries({ queryKey: ['household', id] }); void qc.invalidateQueries({ queryKey: ['timeline'] }); }} />
+            {canVerify && !h.deletedAt && h.verification !== 'VERIFIED' && <button className="btn" disabled={verify.isPending} onClick={() => verify.mutate({ verification: 'VERIFIED' })}><BadgeCheck size={15} color="var(--pri)" />اعتماد الأسرة</button>}
+            {canVerify && !h.deletedAt && h.verification !== 'REJECTED' && <button className="btn" disabled={verify.isPending} onClick={() => { const note = prompt('سبب الرفض:'); if (note?.trim()) verify.mutate({ verification: 'REJECTED', note }); }}><CircleAlert size={15} color="var(--rose)" />رفض</button>}
+            <Link className="btn" to={`/print/camps/${h.camp.id}/labels?ids=${h.id}`} target="_blank"><QrCode size={15} />ملصق الخيمة</Link>
+            {can(user?.role, 'tents.scan') && <Link className="btn" to={`/scan?code=${h.code}`}><MapPin size={15} />موقع الخيمة</Link>}
+            {canEdit && !h.deletedAt && <Link className="btn" to={`/households/${h.id}/edit`}><Pencil size={15} />تعديل البيانات</Link>}
             <button className="btn" onClick={() => window.print()}><Printer size={15} />طباعة البطاقة</button>
             {openProjects.length > 0 && can(user?.role, 'deliveries.record') && <Link className="btn pri" to={`/distribute?project=${openProjects[0]!.id}&code=${h.code}`}><HandHeart size={15} />تسليم: {openProjects[0]!.name}</Link>}
           </div>
         </div>
       </section>
 
+      <StatusBanner h={h} />
+      {verify.isError && <div className="hh-banner rej"><CircleAlert size={18} /><div><b>تعذّر الاعتماد</b><span>{verify.error.message}</span></div></div>}
       {h.missing.length > 0 && (
         <div role="status" style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', background: 'var(--amber-soft)', color: 'var(--amber)', borderRadius: 14, padding: '12px 16px', fontSize: 13.5 }}>
           <CircleAlert size={18} /><span style={{ flex: 1 }}><b>بيانات ناقصة:</b> {h.missing.join('، ')}</span>
-          {canEdit && <Link className="btn" to={`/households/${h.id}/edit`}><Pencil size={14} />استكمال البيانات</Link>}
+          {canEdit && <Link className="btn" to={`/households/${h.id}/edit?fix=1`}><Pencil size={14} />استكمال البيانات</Link>}
         </div>
       )}
 
@@ -72,7 +89,7 @@ export function HouseholdPage() {
       <div className="grid g-21">
         <Card title="رب الأسرة وبيانات التواصل" Icon={Users} tone="sky">
           <div className="kv">
-            {[['رقم الهوية', <span className="mono">{h.nationalId}</span>], ['التحقق', h.verification === 'VERIFIED' ? <span style={{ color: 'var(--pri)' }}><BadgeCheck size={14} style={{ verticalAlign: -2 }} /> السجل المدني</span> : 'قيد المراجعة'], ['الجوال الأساسي', <span className="mono">{h.phone}</span>], ['جوال بديل', <span className="mono">{h.altPhone ?? '—'}</span>], ['عدد الأفراد', living.length], ['السكن الأصلي', h.origin], ['الدخل', h.noIncome ? 'بلا مصدر دخل' : 'دخل غير منتظم'], ['المؤسسة', h.camp.org]].map(([k, val], i) => <div key={i}><span>{k as string}</span><b>{val}</b></div>)}
+            {[['رقم الهوية', <span className="mono">{h.nationalId}</span>], ['اعتماد الرقابة', h.verification === 'VERIFIED' ? <span style={{ color: 'var(--pri)' }}><BadgeCheck size={14} style={{ verticalAlign: -2 }} /> معتمدة{h.verifiedBy ? ` · ${h.verifiedBy}` : ''}</span> : h.verification === 'REJECTED' ? <span style={{ color: 'var(--rose)' }} title={h.verifyNote ?? ''}>مرفوضة{h.verifyNote ? `: ${h.verifyNote}` : ''}</span> : <span style={{ color: 'var(--amber)' }}>بانتظار الاعتماد</span>], ['الجوال الأساسي', <span className="mono">{h.phone}</span>], ['جوال بديل', <span className="mono">{h.altPhone ?? '—'}</span>], ['عدد الأفراد', living.length], ['السكن الأصلي', h.origin], ['الدخل', h.noIncome ? 'بلا مصدر دخل' : 'دخل غير منتظم'], ['المؤسسة', h.camp.org]].map(([k, val], i) => <div key={i}><span>{k as string}</span><b>{val}</b></div>)}
           </div>
         </Card>
         <Card title="بطاقة الاستلام" Icon={QrCode}>
@@ -92,12 +109,17 @@ export function HouseholdPage() {
             return (
               <details key={m.id} className={`member-card${dead ? ' dead' : ''}`}>
                 <summary>
-                  <div className="who"><Avatar name={m.name} /><div><b style={{ fontSize: 13.5 }}>{m.name}</b><small>{m.relation} · {m.sex === 'F' ? 'أنثى' : 'ذكر'} · {m.age < 1 ? 'أقل من سنة' : `${m.age} سنة`}</small></div></div>
+                  <div className="who"><Avatar name={m.name} photo={m.photo} /><div><b style={{ fontSize: 13.5 }}>{m.name}</b><small>{m.relation} · {m.sex === 'F' ? 'أنثى' : 'ذكر'} · {m.age < 1 ? 'أقل من سنة' : `${m.age} سنة`}</small></div></div>
                   {tags.length > 0 && <div className="chips" style={{ gap: 6, marginTop: 8 }}>{tags}</div>}
                 </summary>
                 <div className="kv" style={{ marginTop: 10, gridTemplateColumns: 'repeat(2,minmax(0,1fr))' }}>
                   {[['رقم الهوية', <span className="mono">{m.nationalId ?? '—'}</span>], ['تاريخ الميلاد', m.birthDate ? dateAr(m.birthDate) : 'السنة فقط'], ['الحالة الحياتية', lifeLabel(m.lifeStatus, m.sex)], ['تاريخ الانضمام', dateAr(m.joinedOn)]].map(([k, val], i) => <div key={i}><span>{k as string}</span><b>{val}</b></div>)}
                 </div>
+                {can(user?.role, 'photos.write') && !h.deletedAt && (
+                  <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center' }}>
+                    <PhotoEditor name={m.name} photo={m.photo ?? null} size={92} onChange={async (a) => { if ('blob' in a) await putPhoto(`/photos/person/${m.id}`, a.blob); else await deletePhoto(`/photos/person/${m.id}`); void qc.invalidateQueries({ queryKey: ['household', id] }); }} />
+                  </div>
+                )}
               </details>
             );
           })}
@@ -121,6 +143,19 @@ export function HouseholdPage() {
           </BaseMap>
         </Card>
       </div>
+
+      <LifeTimeline id={h.id} />
+
+      {polygamy && (
+        <Card title="تعدد الزوجات" hint={polygamy.isWife ? 'هذه أسرة زوجة: هي رب الأسرة وأبناؤها معها' : 'هذه أسرة الزوج: له أكثر من زوجة، لكل واحدة أسرة مستقلة'} Icon={Users} tone="violet">
+          <p style={{ margin: '0 0 10px' }}>الزوج: <b>{polygamy.husband.name || '—'}</b> · هوية <b className="mono">{polygamy.husband.nationalId}</b>{!polygamy.husband.isThis && !polygamy.others.some((o) => o.role === 'أسرة الزوج') && <span className="muted"> (لم تُسجَّل أسرته بعد)</span>}</p>
+          <div className="poly-fam">{polygamy.others.map((o) => <Link key={o.id} to={`/households/${o.id}`}><b>{o.headName}</b><small>{o.role} · {o.size} أفراد · {o.camp} · {o.code}</small></Link>)}</div>
+          {!!polygamy.hidden && <small className="muted">و{polygamy.hidden} أسرة أخرى في مخيمات خارج نطاقك.</small>}
+          {can(user?.role, 'households.write') && !h.deletedAt && <div style={{ marginTop: 10 }}><Link className="btn sm" to={`/households/new?husbandId=${polygamy.husband.nationalId}&husbandName=${encodeURIComponent(polygamy.husband.name)}&from=${h.id}`}><Users size={14} /> تسجيل زوجة أخرى لهذا الزوج</Link></div>}
+        </Card>
+      )}
+
+      {can(user?.role, 'portal.manage') && !h.deletedAt && <PortalCard id={h.id} />}
 
       <Card title="سجل الإقامة بالمخيمات" hint="أين أقامت الأسرة على المنصة، ومن سجّل كل إقامة" Icon={Tent} tone="sky">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

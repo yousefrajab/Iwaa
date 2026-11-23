@@ -10,7 +10,7 @@ import { HttpError } from './errors.ts';
 export const COOKIE = 'iwaa_session';
 const SESSION_HOURS = 12;
 
-export type SessionUser = { id: number; name: string; email: string; role: Role; orgId: number | null; campId: number | null };
+export type SessionUser = { id: number; name: string; email: string; role: Role; orgId: number | null; campId: number | null; campIds: number[] };
 declare module 'express-serve-static-core' { interface Request { user?: SessionUser } }
 
 const KEY = { N: 2 ** 14, r: 8, p: 1, len: 64 };
@@ -41,8 +41,8 @@ export async function attachUser(req: Request, _res: Response, next: NextFunctio
   if (token) {
     try {
       const { sub } = jwt.verify(token, config.JWT_SECRET) as { sub: string };
-      const u = await prisma.user.findUnique({ where: { id: Number(sub) } });
-      if (u?.active) req.user = { id: u.id, name: u.name, email: u.email, role: u.role, orgId: u.orgId, campId: u.campId };
+      const u = await prisma.user.findUnique({ where: { id: Number(sub) }, include: { supervised: { select: { campId: true } } } });
+      if (u?.active && u.approval === 'APPROVED') req.user = { id: u.id, name: u.name, email: u.email, role: u.role, orgId: u.orgId, campId: u.campId, campIds: u.supervised.map((x) => x.campId) };
     } catch { /* expired or forged: treated as signed out */ }
   }
   next();
@@ -60,6 +60,10 @@ export function requireUser(req: Request, _res: Response, next: NextFunction) {
 export function campScope(u: SessionUser): Prisma.CampWhereInput {
   if (u.role === 'PLATFORM_ADMIN') return {};
   if (u.role === 'ORG_ADMIN') return { orgId: u.orgId ?? -1 };
+  // A supervisor (head over several camp managers) sees exactly the camps assigned to them.
+  if (u.role === 'SUPERVISOR') return { id: { in: u.campIds.length ? u.campIds : [-1] } };
+  // Higher oversight watches every camp (or one organization's, when tied to one); a camp oversight member, one camp.
+  if (u.role === 'MONITOR') return u.orgId ? { orgId: u.orgId } : {};
   // Data entry, camp managers and field agents each work in one camp.
   return { id: u.campId ?? -1 };
 }
@@ -69,4 +73,15 @@ export const allow = (p: Permission) => (req: Request, _res: Response, next: Nex
   next(can(req.user?.role, p) ? undefined : new HttpError(403, 'لا تملك صلاحية تنفيذ هذا الإجراء.'));
 export async function scopedCampIds(u: SessionUser) {
   return (await prisma.camp.findMany({ where: campScope(u), select: { id: true } })).map((c) => c.id);
+}
+
+/** Whether a user (loaded from the database) may see this camp: the same rules as campScope, in memory. */
+export function sees(u: { role: Role; orgId: number | null; campId: number | null; supervised?: { campId: number }[] }, camp: { id: number; orgId: number }) {
+  switch (u.role) {
+    case 'PLATFORM_ADMIN': return true;
+    case 'ORG_ADMIN': return u.orgId === camp.orgId;
+    case 'SUPERVISOR': return !!u.supervised?.some((x) => x.campId === camp.id);
+    case 'MONITOR': return !u.orgId || u.orgId === camp.orgId;
+    default: return u.campId === camp.id;
+  }
 }

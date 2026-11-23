@@ -9,6 +9,9 @@ export type DeliveryEvent = {
 export type NotificationEvent = { type: 'notification'; id: number; kind: string; title: string; body: string; link: string | null; at: string };
 export type ChatEvent = { type: 'message'; conversationId: number; id: number; senderId: number; senderName: string; senderRole: string; body: string; at: string; conversationTitle: string };
 export type ReadEvent = { type: 'read'; conversationId: number; userId: number; at: string };
+export type EditEvent = { type: 'message-edit'; conversationId: number; id: number; body: string; editedAt: string };
+export type DeleteEvent = { type: 'message-delete'; conversationId: number; id: number };
+export type ChatLive = ChatEvent | ReadEvent | EditEvent | DeleteEvent;
 
 /** A tiny store of the deliveries that arrived live since this tab opened (newest first). */
 let events: DeliveryEvent[] = [];
@@ -34,12 +37,14 @@ export function toast(t: Omit<Toast, 'id'>, ms = 6500) {
   toastEmit();
   window.setTimeout(() => dismissToast(id), ms);
 }
+/** An instant popup confirming what the user just did (kind: ok | warn | trash | household …). */
+export const flash = (kind: 'ok' | 'warn' | 'trash' | 'household', title: string, body: string, link: string | null = null) => toast({ kind, title, body, link }, 7000);
 export function dismissToast(id: number) { toasts = toasts.filter((t) => t.id !== id); toastEmit(); }
 
 // ── Chat listeners (the open conversation appends messages as they arrive) ──
 
-const chatLs = new Set<(e: ChatEvent | ReadEvent) => void>();
-export function onChat(fn: (e: ChatEvent | ReadEvent) => void) { chatLs.add(fn); return () => { chatLs.delete(fn); }; }
+const chatLs = new Set<(e: ChatLive) => void>();
+export function onChat(fn: (e: ChatLive) => void) { chatLs.add(fn); return () => { chatLs.delete(fn); }; }
 /** The conversation on screen right now, so its messages don't also pop up. */
 export const openChat = { id: 0 };
 
@@ -97,6 +102,10 @@ export function useLiveEvents(userId: number | null) {
         void systemNotify(e.conversationTitle === e.senderName ? `رسالة من ${e.senderName}` : `${e.senderName} · ${e.conversationTitle}`, e.body, `/messages?c=${e.conversationId}`, `c-${e.conversationId}`);
       }
     });
+    es.addEventListener('message-edit', (m) => { chatLs.forEach((fn) => fn(JSON.parse((m as MessageEvent).data) as EditEvent)); void qc.invalidateQueries({ queryKey: ['chat', 'list'] }); });
+    es.addEventListener('message-delete', (m) => { chatLs.forEach((fn) => fn(JSON.parse((m as MessageEvent).data) as DeleteEvent)); void qc.invalidateQueries({ queryKey: ['chat', 'list'] }); });
+    // Someone came online / went offline: the green dots and «last seen» refresh by themselves.
+    es.addEventListener('presence', () => { void qc.invalidateQueries({ queryKey: ['chat'] }); void qc.invalidateQueries({ queryKey: ['profile'] }); });
     es.addEventListener('read', (m) => { chatLs.forEach((fn) => fn(JSON.parse((m as MessageEvent).data) as ReadEvent)); });
     return () => { es.close(); connected = false; window.clearTimeout(refresh); emit(); };
   }, [userId, qc]);

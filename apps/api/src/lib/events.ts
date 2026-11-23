@@ -24,16 +24,25 @@ export type DeliveryEvent = {
 export type NotificationEvent = { type: 'notification'; id: number; kind: string; title: string; body: string; link: string | null; at: string };
 export type ChatEvent = { type: 'message'; conversationId: number; id: number; senderId: number; senderName: string; senderRole: string; body: string; at: string; conversationTitle: string };
 export type ReadEvent = { type: 'read'; conversationId: number; userId: number; at: string };
+export type EditEvent = { type: 'message-edit'; conversationId: number; id: number; body: string; editedAt: string };
+export type DeleteEvent = { type: 'message-delete'; conversationId: number; id: number };
+export type PresenceEvent = { type: 'presence'; userId: number; online: boolean; at: string };
 export type LiveEvent = DeliveryEvent;
 
-export function subscribe(req: Request, res: Response, userId: number, camps: number[] | null) {
+export function subscribe(req: Request, res: Response, userId: number, camps: number[] | null, onGone?: () => void) {
   res.set({ 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
   res.flushHeaders();
   res.write('retry: 4000\n\n');
   const c: Client = { res, userId, camps: camps ? new Set(camps) : null };
+  const wasOnline = [...clients].some((x) => x.userId === userId);
   clients.add(c);
+  if (!wasOnline) broadcastPresence(userId, true);
   const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
-  req.on('close', () => { clearInterval(ping); clients.delete(c); });
+  req.on('close', () => {
+    clearInterval(ping); clients.delete(c);
+    // Offline only when the user's last open tab is gone.
+    if (![...clients].some((x) => x.userId === userId)) { broadcastPresence(userId, false); onGone?.(); }
+  });
 }
 
 const frame = (e: { type: string }) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`;
@@ -45,7 +54,7 @@ export function publish(e: DeliveryEvent) {
 }
 
 /** A personal event, to the listed users only. Returns the users who had a tab open. */
-export function publishTo(userIds: Iterable<number>, e: NotificationEvent | ChatEvent | ReadEvent) {
+export function publishTo(userIds: Iterable<number>, e: NotificationEvent | ChatEvent | ReadEvent | EditEvent | DeleteEvent) {
   const ids = new Set(userIds);
   const payload = frame(e);
   const reached = new Set<number>();
@@ -55,3 +64,9 @@ export function publishTo(userIds: Iterable<number>, e: NotificationEvent | Chat
 
 export const onlineUsers = () => new Set([...clients].map((c) => c.userId));
 export const liveClients = () => clients.size;
+
+/** Who is online: told to every open tab (the team is small), so the green dots change by themselves. */
+function broadcastPresence(userId: number, online: boolean) {
+  const payload = frame({ type: 'presence', userId, online, at: new Date().toISOString() } as PresenceEvent);
+  for (const c of clients) c.res.write(payload);
+}

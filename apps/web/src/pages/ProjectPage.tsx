@@ -1,15 +1,16 @@
 import { AID_LABEL, PROJECT_STAGES, STAGE_LABEL, type AidType, type ProjectStage } from '@iwaa/shared';
 import { useQuery } from '@tanstack/react-query';
-import { CircleCheck, HandCoins, Map as MapIcon, Star, Tent, Truck } from 'lucide-react';
+import { CircleCheck, Map as MapIcon, Star, Tent, Truck } from 'lucide-react';
 import { CircleMarker, Tooltip } from 'react-leaflet';
 import { Link, useNavigate, useParams } from 'react-router';
 import { AreaChart } from '../components/charts';
 import { Distribution } from '../components/distribution';
+import { AnnouncementPanel } from '../components/announcement';
 import { BaseMap, FitTo } from '../components/maps';
 import { Card, ErrorBox, Glass, GlassKpi, Hero, Progress, Skeleton } from '../components/ui';
 import { dateAr, get, N, pct } from '../lib/api';
 
-type Detail = { project: { id: number; name: string; stage: ProjectStage; aidType: AidType; org: string; orgId: number; donor: string; target: number; unit: string; budget: number; startsAt: string; endsAt: string; rules: { text: string; kind: 'BLOCK' | 'WARN' }[];
+type Detail = { project: { id: number; name: string; stage: ProjectStage; aidType: AidType; announced: boolean; initiative?: boolean; canEdit?: boolean; org: string; orgId: number; donor: string; target: number; unit: string; startsAt: string; endsAt: string; rules: { text: string; kind: 'BLOCK' | 'WARN' }[];
   quotas: { campId: number; camp: string; latitude: number; longitude: number; quota: number; nominated: number; accepted: number; delivered: number }[]; daily: { day: string; count: number }[] } };
 
 export function ProjectPage() {
@@ -38,7 +39,6 @@ export function ProjectPage() {
         </div>
         <Glass>
           <GlassKpi label="المستهدف" Icon={Star} value={N(p.target)} note={p.unit} />
-          <GlassKpi label="الميزانية" Icon={HandCoins} value={`$${N(p.budget)}`} note={p.target ? `$${(p.budget / p.target).toFixed(1)} لكل ${p.unit}` : ''} />
           <GlassKpi label="مقبولة" Icon={CircleCheck} value={N(sum('accepted'))} note={`من ${N(sum('nominated'))} مرشحة`} />
           <GlassKpi label="مسلّمة" Icon={Truck} value={N(sum('delivered'))} note={delivering ? `${pct(sum('delivered'), sum('accepted') || sum('quota'))}% من المقبول` : 'لم يبدأ التسليم'} tone="up" />
         </Glass>
@@ -52,7 +52,8 @@ export function ProjectPage() {
         </Card>
       </div>
 
-      <Distribution projectId={p.id} stage={p.stage} orgId={p.orgId} quotas={p.quotas} />
+      {p.announced && <AnnouncementPanel projectId={p.id} />}
+      <Distribution projectId={p.id} stage={p.stage} orgId={p.orgId} quotas={p.quotas} announced={p.announced} canEdit={p.canEdit} />
 
       <div className="grid g-11">
         <Card title="التسليم اليومي" hint="عدد العمليات في كل يوم" Icon={Truck} tone="teal">

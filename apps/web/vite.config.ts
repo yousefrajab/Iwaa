@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
     port: mode === 'phone' ? 5274 : 5273,
     strictPort: true,
     host: true,
+    // Lets a temporary public tunnel (e.g. cloudflared's *.trycloudflare.com) reach the dev server for a demo.
+    allowedHosts: true,
     proxy: { '/api': { target: 'http://localhost:4100', changeOrigin: true, xfwd: true } },
   },
 }));

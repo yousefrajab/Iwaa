@@ -9,7 +9,7 @@ export async function campStats(campIds: number[]) {
   const monthStart = new Date(); monthStart.setDate(1); monthStart.setHours(0, 0, 0, 0);
   const rows = await prisma.$queryRaw<{ campId: number; households: bigint; persons: bigint | null; critical: bigint | null; pending: bigint | null }[]>`
     SELECT campId, COUNT(*) households, SUM(size) persons, SUM(vulnerability >= 70) critical, SUM(verification = 'PENDING') pending
-    FROM Household WHERE campId IN (${Prisma.join(campIds)}) GROUP BY campId`;
+    FROM Household WHERE campId IN (${Prisma.join(campIds)}) AND deletedAt IS NULL GROUP BY campId`;
   for (const r of rows) Object.assign(map.get(r.campId)!, { households: Number(r.households), persons: Number(r.persons ?? 0), critical: Number(r.critical ?? 0), pending: Number(r.pending ?? 0) });
   const del = await prisma.delivery.groupBy({ by: ['campId'], where: { campId: { in: campIds }, deliveredAt: { gte: monthStart } }, _count: true });
   for (const d of del) map.get(d.campId)!.deliveredMonth = d._count;

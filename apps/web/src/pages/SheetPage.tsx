@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Printer } from 'lucide-react';
+import { PrintBack } from '../components/back';
 import { useParams, useSearchParams } from 'react-router';
 import { QrCode } from '../components/qr';
 import { ErrorBox } from '../components/ui';
@@ -30,7 +31,7 @@ export function SheetPage() {
     <div className="sheet">
       <div className="sheet-tools no-print">
         <b>{s.rows.length} أسرة · {groups.size} {groups.size > 1 ? 'أيام' : 'يوم'}</b>
-        <button className="btn pri" onClick={() => window.print()}><Printer size={16} /> طباعة / حفظ PDF</button>
+        <PrintBack /><button className="btn pri" onClick={() => window.print()}><Printer size={16} /> طباعة / حفظ PDF</button>
       </div>
       {[...groups.entries()].map(([d, rows]) => (
         <section key={d} className="sheet-page">

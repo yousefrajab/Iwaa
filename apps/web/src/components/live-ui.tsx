@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bell, BellOff, BellRing, CheckCheck, Download, FileSpreadsheet, Home, Info, MessageCircle, Share, Smartphone, Truck, UserPlus, X, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, Bell, BellOff, BellRing, CheckCheck, CircleCheck, Download, FileSpreadsheet, Home, Info, MessageCircle, Share, Smartphone, Trash2, Truck, UserPlus, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ago, get, post } from '../lib/api';
@@ -10,6 +10,7 @@ import { Avatar, cx } from './ui';
 type Note = { id: number; kind: string; title: string; body: string; link: string | null; read: boolean; at: string };
 const KIND: Record<string, { Icon: LucideIcon; tone: string }> = {
   household: { Icon: UserPlus, tone: 'pri' }, import: { Icon: FileSpreadsheet, tone: 'sky' }, message: { Icon: MessageCircle, tone: 'violet' },
+  ok: { Icon: CircleCheck, tone: 'pri' }, warn: { Icon: AlertTriangle, tone: 'amber' }, trash: { Icon: Trash2, tone: 'rose' },
   delivery: { Icon: Truck, tone: 'amber' }, system: { Icon: Info, tone: 'teal' }, user: { Icon: Home, tone: 'rose' },
 };
 const kindOf = (k: string) => KIND[k] ?? KIND.system!;
