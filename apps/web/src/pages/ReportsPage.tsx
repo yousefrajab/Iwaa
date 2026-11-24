@@ -22,7 +22,7 @@ type Report = {
   verification: Record<string, number>;
   camps: { id: number; name: string; org: string; region: string; capacity: number; households: number; persons: number; critical: number; deliveries: number; perHousehold: number; sqm: number; perTap: number; perLatrine: number }[];
 };
-const TYPE_COLOR: Record<AidType, string> = { FOOD: 'var(--pri)', SHELTER: 'var(--sky)', WATER: 'var(--teal)', HYGIENE: 'var(--violet)', BABY: 'var(--rose)', CLOTHES: 'var(--amber)', CASH: '#B5469B' };
+const TYPE_COLOR: Record<AidType, string> = { FOOD: 'var(--pri)', SHELTER: 'var(--sky)', WATER: 'var(--teal)', HYGIENE: 'var(--violet)', BABY: 'var(--rose)', CLOTHES: 'var(--amber)', CASH: '#B5469B' , OTHER: '#64748b'};
 const LEVEL_COLOR: Record<Level, string> = { CRITICAL: 'var(--rose)', HIGH: 'var(--amber)', MEDIUM: 'var(--sky)', LOW: 'var(--pri)' };
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const PRESETS = [['30 يومًا', 30], ['3 أشهر', 90], ['6 أشهر', 180], ['سنة', 365]] as const;
@@ -110,7 +110,7 @@ export function ReportsPage() {
           <Card title="المواقع: الإشغال والتغطية والمعايير" Icon={Tent} tone="violet" flush right={<button className="btn no-print" onClick={() => download('/data/export/camps')}><Download size={15} />Excel</button>}>
             <div className="scroll"><table><thead><tr><th>الموقع</th><th>الأسر</th><th>الأفراد</th><th>الإشغال</th><th>حرجة</th><th>تسليمات</th><th>لكل أسرة</th><th>م²/فرد</th><th>فرد/حنفية</th><th>فرد/مرحاض</th></tr></thead><tbody>
               {r.camps.map((c) => { const o = pct(c.persons, c.capacity); return (
-                <tr key={c.id}><td><b>{c.name}</b><small className="muted" style={{ display: 'block' }}>{c.region} · {c.org}</small></td><td>{N(c.households)}</td><td>{N(c.persons)}</td><td style={{ minWidth: 140 }}><Progress value={o} tone={occTone(o)} /></td><td><Pill tone="rose">{N(c.critical)}</Pill></td><td>{N(c.deliveries)}</td><td><b>{c.perHousehold}</b></td>
+                <tr key={c.id}><td><b>{c.name}</b><small className="muted" style={{ display: 'block' }}>{c.region}</small></td><td>{N(c.households)}</td><td>{N(c.persons)}</td><td style={{ minWidth: 140 }}><Progress value={o} tone={occTone(o)} /></td><td><Pill tone="rose">{N(c.critical)}</Pill></td><td>{N(c.deliveries)}</td><td><b>{c.perHousehold}</b></td>
                   <td style={{ color: c.sqm < 3.5 ? 'var(--rose)' : undefined }}>{c.sqm}</td><td style={{ color: c.perTap > 250 ? 'var(--rose)' : undefined }}>{c.perTap}</td><td style={{ color: c.perLatrine > 20 ? 'var(--rose)' : undefined }}>{c.perLatrine}</td></tr>
               ); })}
             </tbody></table></div>

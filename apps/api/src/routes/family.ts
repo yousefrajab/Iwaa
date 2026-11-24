@@ -1,4 +1,4 @@
-import { AID_LABEL, ageOf, REQUEST_KINDS, REQUEST_LABEL } from '@iwaa/shared';
+import { aidName, ageOf, REQUEST_KINDS, REQUEST_LABEL } from '@iwaa/shared';
 import type { NextFunction, Request, Response } from 'express';
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
@@ -85,8 +85,8 @@ familyRouter.get('/me', async (req, res) => {
   const h = await prisma.household.findUniqueOrThrow({ where: { id: hid }, include: { camp: { select: { id: true, name: true } }, members: { orderBy: { id: 'asc' } } } });
   const [section, deliveries, noms, posts, tickets, requests] = await Promise.all([
     h.sectionId ? prisma.campSection.findUnique({ where: { id: h.sectionId }, select: { name: true } }) : null,
-    prisma.delivery.findMany({ where: { householdId: hid }, include: { project: { select: { name: true, unit: true, aidType: true } } }, orderBy: { deliveredAt: 'desc' }, take: 30 }),
-    prisma.nomination.findMany({ where: { householdId: hid, status: { in: ['NOMINATED', 'APPROVED'] }, project: { stage: { in: ['NOMINATION', 'REVIEW', 'DELIVERY'] } } }, include: { project: { select: { name: true, unit: true, aidType: true, stage: true } } }, orderBy: { createdAt: 'desc' }, take: 10 }),
+    prisma.delivery.findMany({ where: { householdId: hid }, include: { project: { select: { name: true, unit: true, aidType: true, aidLabel: true } } }, orderBy: { deliveredAt: 'desc' }, take: 30 }),
+    prisma.nomination.findMany({ where: { householdId: hid, status: { in: ['NOMINATED', 'APPROVED'] }, project: { stage: { in: ['NOMINATION', 'REVIEW', 'DELIVERY'] } } }, include: { project: { select: { name: true, unit: true, aidType: true, aidLabel: true, stage: true } } }, orderBy: { createdAt: 'desc' }, take: 10 }),
     prisma.campPost.findMany({ where: { campId: h.campId, deletedAt: null, OR: [{ sectionId: null }, ...(h.sectionId ? [{ sectionId: h.sectionId }] : [])] }, include: { author: { select: { name: true, role: true } } }, orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }], take: 30 }),
     prisma.familyTicket.findMany({ where: { householdId: hid }, orderBy: { createdAt: 'desc' }, take: 20 }),
     prisma.familyRequest.findMany({ where: { householdId: hid }, orderBy: { createdAt: 'desc' }, take: 20 }),
@@ -100,8 +100,8 @@ familyRouter.get('/me', async (req, res) => {
       husband: h.husbandNationalId ? { name: h.husbandName, nationalId: h.husbandNationalId } : null, polygamous: h.polygamous,
     },
     members: h.members.map((m) => ({ id: m.id, name: m.name, relation: m.relation, sex: m.sex, age: ageOf(m), birthDate: m.birthDate, birthYear: m.birthYear, lifeStatus: m.lifeStatus, maritalStatus: m.maritalStatus, nationalId: m.relation === 'رب الأسرة' ? h.headNationalId : m.nationalId, injury: m.injury, disability: m.disability, chronic: m.chronic, pregnant: m.pregnant, orphan: m.orphan, photo: m.photoAt ? `/api/v1/family/photo/${m.id}?v=${m.photoAt.getTime()}` : null })),
-    deliveries: deliveries.map((d) => ({ id: d.id, project: d.project.name, unit: d.project.unit, aid: AID_LABEL[d.project.aidType], at: d.deliveredAt })),
-    upcoming: noms.map((n) => ({ id: n.id, project: n.project.name, aid: AID_LABEL[n.project.aidType], unit: n.project.unit, status: n.status, at: n.slotAt, ready: n.project.stage === 'DELIVERY' })),
+    deliveries: deliveries.map((d) => ({ id: d.id, project: d.project.name, unit: d.project.unit, aid: aidName(d.project.aidType, d.project.aidLabel), at: d.deliveredAt })),
+    upcoming: noms.map((n) => ({ id: n.id, project: n.project.name, aid: aidName(n.project.aidType, n.project.aidLabel), unit: n.project.unit, status: n.status, at: n.slotAt, ready: n.project.stage === 'DELIVERY' })),
     posts: posts.map((p) => ({ id: p.id, title: p.title, body: p.body, urgent: p.urgent, pinned: p.pinned, at: p.createdAt, author: p.author.name })),
     tickets: tickets.map((t) => ({ id: t.id, subject: t.subject, body: t.body, status: t.status, reply: t.reply, repliedAt: t.repliedAt, at: t.createdAt })),
     requests: requests.map((r) => ({ id: r.id, kind: r.kind, label: REQUEST_LABEL[r.kind as keyof typeof REQUEST_LABEL] ?? r.kind, note: r.note, data: r.data, status: r.status, decisionNote: r.decisionNote, at: r.createdAt })),

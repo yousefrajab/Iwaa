@@ -21,7 +21,7 @@ export const aidRouter = Router();
 type Editable = { orgId: number; createdById: number | null; initiative: boolean; campId: number | null };
 /** Who runs a project: the platform, its organization, the supervisor who announced it, or (for a camp's own initiative) that camp's manager. */
 export const canEditProject = (u: SessionUser, p: Editable) =>
-  u.role === 'PLATFORM_ADMIN' || (u.role === 'ORG_ADMIN' && u.orgId === p.orgId) || (!!p.createdById && p.createdById === u.id) || (p.initiative && u.role === 'CAMP_MANAGER' && u.campId === p.campId);
+  u.role === 'PLATFORM_ADMIN' || (!!p.createdById && p.createdById === u.id) || (p.initiative && u.role === 'CAMP_MANAGER' && u.campId === p.campId);
 
 /** The project, if it reaches one of the user's camps; and which of its camps the user may work on. */
 async function load(u: SessionUser, id: number, campId?: number) {
@@ -208,7 +208,7 @@ aidRouter.get('/:id/notices', async (req, res) => {
   const list = await prisma.nomination.findMany({ where: { projectId: p.id, campId: camp, status: 'APPROVED' }, include: { household: true }, orderBy: [{ slotAt: 'asc' }, { rank: 'asc' }] });
   res.json({
     notices: list.map((n) => {
-      const text = noticeText({ head: n.household.headName, project: p.name, unit: p.unit, camp: quota.camp.name, org: p.org.name, code: n.household.code, slotAt: n.slotAt, aid: p.aidType });
+      const text = noticeText({ head: n.household.headName, project: p.name, unit: p.unit, camp: quota.camp.name, code: n.household.code, slotAt: n.slotAt, aid: p.aidType });
       const intl = intlPhone(n.household.phone);
       return { id: n.id, code: n.household.code, head: n.household.headName, phone: n.household.phone, slotAt: n.slotAt, notifiedAt: n.notifiedAt, text, whatsapp: intl ? `https://wa.me/${intl}?text=${encodeURIComponent(text)}` : null, sms: `sms:${n.household.phone}?body=${encodeURIComponent(text)}` };
     }),
@@ -230,7 +230,7 @@ aidRouter.get('/:id/notices.xlsx', async (req, res) => {
   const quota = p.quotas.find((q) => q.campId === camp)!;
   const list = await prisma.nomination.findMany({ where: { projectId: p.id, campId: camp, status: 'APPROVED' }, include: { household: true }, orderBy: [{ slotAt: 'asc' }, { rank: 'asc' }] });
   const wb = newWorkbook();
-  addSheet(wb, 'رسائل', [{ header: 'الجوال', key: 'phone', width: 14 }, { header: 'الرسالة', key: 'text', width: 120 }], list.map((n) => ({ phone: n.household.phone, text: noticeText({ head: n.household.headName, project: p.name, unit: p.unit, camp: quota.camp.name, org: p.org.name, code: n.household.code, slotAt: n.slotAt, aid: p.aidType }) })));
+  addSheet(wb, 'رسائل', [{ header: 'الجوال', key: 'phone', width: 14 }, { header: 'الرسالة', key: 'text', width: 120 }], list.map((n) => ({ phone: n.household.phone, text: noticeText({ head: n.household.headName, project: p.name, unit: p.unit, camp: quota.camp.name, code: n.household.code, slotAt: n.slotAt, aid: p.aidType }) })));
   await sendWorkbook(res, wb, `رسائل ${p.name} - ${quota.camp.name}.xlsx`);
 });
 
@@ -247,7 +247,7 @@ aidRouter.get('/:id/sheet', async (req, res) => {
   const quota = p.quotas.find((q) => q.campId === camp)!;
   const rows = await sheetRows(p.id, camp);
   res.json({
-    project: { id: p.id, name: p.name, unit: p.unit, aid: AID_LABEL[p.aidType], org: p.org.name, color: p.org.color }, camp: quota.camp.name,
+    project: { id: p.id, name: p.name, unit: p.unit, aid: AID_LABEL[p.aidType], color: p.org.color }, camp: quota.camp.name,
     rows: rows.map((n, i) => ({ n: i + 1, status: n.status, slotAt: n.slotAt, ...n.household })),
   });
 });

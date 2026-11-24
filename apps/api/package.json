@@ -9,7 +9,9 @@
     "typecheck": "tsc --noEmit -p .",
     "db:generate": "prisma generate",
     "db:push": "prisma db push && prisma generate",
-    "db:seed": "tsx --env-file=.env prisma/seed.ts"
+    "db:seed": "tsx --env-file=.env prisma/seed.ts",
+    "backup": "tsx --env-file=.env scripts/backup.ts",
+    "restore": "tsx --env-file=.env scripts/restore.ts"
   },
   "dependencies": {
     "@iwaa/shared": "^0.1.0",

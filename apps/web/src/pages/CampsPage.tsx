@@ -52,7 +52,7 @@ export function CampsPage() {
                 <img alt="" loading="lazy" src={tileUrl(c.latitude, c.longitude)} style={{ height: 120, width: '100%', objectFit: 'cover', display: 'block', filter: 'saturate(1.1)' }} />
                 <div style={{ padding: '14px 16px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
-                    <div><h3 className="font-display" style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{c.name}</h3><div className="muted" style={{ fontSize: 12.5 }}>{CAMP_TYPE_LABEL[c.type]} · {c.region} · {c.org.name}</div></div>
+                    <div><h3 className="font-display" style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>{c.name}</h3><div className="muted" style={{ fontSize: 12.5 }}>{CAMP_TYPE_LABEL[c.type]} · {c.region}</div></div>
                     <Pill tone={occTone(o)}>{o}%</Pill>
                   </div>
                   <div><div className="muted" style={{ fontSize: 12.5, display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}><span>{N(c.persons)} من {N(c.capacity)} فرد</span><span>{c.persons > c.capacity ? `فوق السعة بـ ${N(c.persons - c.capacity)}` : `متاح ${N(c.capacity - c.persons)}`}</span></div><Progress value={o} tone={occTone(o)} /></div>

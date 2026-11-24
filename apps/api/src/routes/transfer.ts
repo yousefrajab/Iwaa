@@ -54,7 +54,7 @@ transferRouter.get('/export/deliveries', allow('data.export'), async (req, res) 
     where: { campId: { in: camps }, ...(q.project ? { projectId: q.project } : {}), deliveredAt: { gte: q.from ?? new Date(Date.now() - 90 * 86400000), lte: q.to ?? new Date() } },
     include: { household: true, camp: true, project: { include: { donor: true } }, agent: true }, orderBy: { deliveredAt: 'desc' }, take: 100000,
   });
-  const METHOD = { QR: 'مسح QR', SMS: 'رمز SMS', SIGNATURE: 'توقيع' } as const;
+  const METHOD = { QR: 'مسح QR', SMS: 'رمز SMS', SIGNATURE: 'توقيع', PAPER: 'كشف ورقي سابق' } as const;
   const cols: Col[] = [{ header: 'رقم العملية', key: 'id', width: 11 }, { header: 'التاريخ', key: 'at', width: 18, numFmt: 'yyyy-mm-dd hh:mm' }, { header: 'المشروع', key: 'project', width: 30 }, { header: 'الممول', key: 'donor', width: 22 }, { header: 'رمز الأسرة', key: 'code', width: 12 }, { header: 'رب الأسرة', key: 'head', width: 28 }, { header: 'الأفراد', key: 'size' }, { header: 'المخيم', key: 'camp', width: 20 }, { header: 'الإثبات', key: 'method' }, { header: 'المندوب', key: 'agent', width: 18 }];
   const rows = ds.map((d) => ({ id: `TX-${d.id}`, at: d.deliveredAt, project: d.project.name, donor: d.project.donor.name, code: d.household.code, head: d.household.headName, size: d.household.size, camp: d.camp.name, method: METHOD[d.method], agent: d.agent?.name ?? 'النظام' }));
   if (req.query.format === 'csv') return sendCsv(res, cols, rows, `التسليمات-${stamp()}.csv`);

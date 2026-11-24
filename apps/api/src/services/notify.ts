@@ -53,7 +53,7 @@ export async function campStaff(campId: number, exceptUserId?: number) {
   const camp = await prisma.camp.findUnique({ where: { id: campId }, select: { orgId: true } });
   if (!camp) return [];
   const users = await prisma.user.findMany({
-    where: { active: true, OR: [{ role: 'CAMP_MANAGER', campId }, { role: 'ORG_ADMIN', orgId: camp.orgId }, { role: 'SUPERVISOR', supervised: { some: { campId } } }, { role: 'PLATFORM_ADMIN' }] },
+    where: { active: true, OR: [{ role: 'CAMP_MANAGER', campId }, { role: 'SUPERVISOR', supervised: { some: { campId } } }, { role: 'PLATFORM_ADMIN' }] },
     select: { id: true },
   });
   return users.map((u) => u.id).filter((id) => id !== exceptUserId);

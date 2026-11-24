@@ -51,9 +51,9 @@ export function CampAidPage() {
       <Card title="ما سُلّم للأسر عبر المشاريع" Icon={Truck} tone="sky" flush>
         <div className="scroll">
           <table>
-            <thead><tr><th>المشروع</th><th>النوع</th><th>المؤسسة / الممول</th><th>سُلّم</th><th>الفترة</th></tr></thead>
+            <thead><tr><th>المشروع</th><th>النوع</th><th>الممول</th><th>سُلّم</th><th>الفترة</th></tr></thead>
             <tbody>{projects.map((p) => (
-              <tr key={p.id}><td><Link className="link" to={`/projects/${p.id}`}>{p.name}</Link></td><td>{AID_LABEL[p.aidType]}</td><td>{p.org}<small className="sub muted"> · {p.donor}</small></td><td><b>{N(p.delivered)}</b> {p.unit}</td><td className="muted nowrap">{dateAr(p.from)} – {dateAr(p.to)}</td></tr>
+              <tr key={p.id}><td><Link className="link" to={`/projects/${p.id}`}>{p.name}</Link></td><td>{AID_LABEL[p.aidType]}</td><td>{p.donor}</td><td><b>{N(p.delivered)}</b> {p.unit}</td><td className="muted nowrap">{dateAr(p.from)} – {dateAr(p.to)}</td></tr>
             ))}</tbody>
           </table>
           {!projects.length && <div className="empty">لم يُسلَّم شيء عبر المشاريع في هذه الفترة.</div>}

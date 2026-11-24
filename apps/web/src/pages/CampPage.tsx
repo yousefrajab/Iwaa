@@ -37,7 +37,7 @@ export function CampPage() {
 
   return (
     <>
-      <Hero title={c.name} sub={`${CAMP_TYPE_LABEL[c.type]} · ${c.region}، ${c.governorate} · ${c.org.name} · المدير: ${c.managerName}`}
+      <Hero title={c.name} sub={`${CAMP_TYPE_LABEL[c.type]} · ${c.region}، ${c.governorate} · المدير: ${c.managerName}`}
         crumbs={[{ to: '/camps', label: 'المخيمات' }, { label: c.name }]}
         actions={<><span className="tag"><Phone size={14} /><span className="mono" style={{ color: 'inherit' }}>{c.phone}</span></span><span className="tag"><span className="pulse" />{mine.length ? `${mine.length} تسليم مباشر` : 'البث الحيّ'}</span></>}>
         <Glass>

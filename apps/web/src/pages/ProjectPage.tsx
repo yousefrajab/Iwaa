@@ -26,7 +26,7 @@ export function ProjectPage() {
 
   return (
     <>
-      <Hero title={p.name} sub={`${p.org} · الممول: ${p.donor} · ${AID_LABEL[p.aidType]} · ${dateAr(p.startsAt)} – ${dateAr(p.endsAt)}`} crumbs={[{ to: '/projects', label: 'المشاريع' }, { label: p.name }]}
+      <Hero title={p.name} sub={`الممول: ${p.donor} · ${AID_LABEL[p.aidType]} · ${dateAr(p.startsAt)} – ${dateAr(p.endsAt)}`} crumbs={[{ to: '/projects', label: 'المشاريع' }, { label: p.name }]}
         actions={p.stage === 'DELIVERY' ? <Link className="hbtn pri" to={`/distribute?project=${p.id}`}><Truck size={17} />فتح التسليم الميداني</Link> : undefined}>
         <div style={{ display: 'flex', overflowX: 'auto', padding: '4px 0' }}>
           {PROJECT_STAGES.map((s, i) => (
@@ -53,7 +53,7 @@ export function ProjectPage() {
       </div>
 
       {p.announced && <AnnouncementPanel projectId={p.id} />}
-      <Distribution projectId={p.id} stage={p.stage} orgId={p.orgId} quotas={p.quotas} announced={p.announced} canEdit={p.canEdit} />
+      <Distribution projectId={p.id} stage={p.stage} quotas={p.quotas} announced={p.announced} canEdit={p.canEdit} />
 
       <div className="grid g-11">
         <Card title="التسليم اليومي" hint="عدد العمليات في كل يوم" Icon={Truck} tone="teal">

@@ -20,7 +20,7 @@ export function AreaChart({ points }: { points: { label: string; value: number }
     <div className="scroll">
       <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', minWidth: 460, height: 'auto' }} role="img" aria-label="المساعدات المسلّمة شهريًا">
         <defs><linearGradient id="area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--pri)" stopOpacity=".35" /><stop offset="1" stopColor="var(--pri)" stopOpacity="0" /></linearGradient></defs>
-        {ticks.map((t) => <g key={t}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeDasharray="3 4" /><text x={W - 4} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{t >= 1000 ? `${t / 1000}k` : t}</text></g>)}
+        {ticks.map((t, ti) => <g key={`${t}-${ti}`}><line x1={L} x2={W - R} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeDasharray="3 4" /><text x={W - 4} y={y(t) + 4} textAnchor="end" fontSize="11" fill="var(--muted)">{t >= 1000 ? `${t / 1000}k` : t}</text></g>)}
         {last && <path d={`${line} L${x(li)} ${H - B} L${x(0)} ${H - B}Z`} fill="url(#area)" />}
         <path d={line} fill="none" stroke="var(--pri)" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round" />
         {points.map((p, i) => <circle key={i} cx={x(i)} cy={y(p.value)} r={i === li ? 5 : 3} fill={i === li ? 'var(--surface)' : 'var(--pri)'} stroke="var(--pri)" strokeWidth={i === li ? 3 : 0}><title>{p.label}: {N(p.value)}</title></circle>)}
@@ -40,12 +40,12 @@ export function Donut({ segments, center, sub }: { segments: { label: string; va
     <div style={{ display: 'flex', alignItems: 'center', gap: 20, flexWrap: 'wrap' }}>
       <svg viewBox="0 0 170 170" style={{ width: 170, height: 170, flex: 'none' }} role="img" aria-label="توزيع">
         <circle cx="85" cy="85" r={r} fill="none" stroke="var(--surface-2)" strokeWidth="20" />
-        {segments.map((s) => { const len = (s.value / total) * C; const el = <circle key={s.label} cx="85" cy="85" r={r} fill="none" stroke={s.color} strokeWidth="20" strokeDasharray={`${Math.max(0, len - 3)} ${C}`} strokeDashoffset={-off} transform="rotate(-90 85 85)"><title>{s.label}: {N(s.value)}</title></circle>; off += len; return el; })}
+        {segments.map((s, si) => { const len = (s.value / total) * C; const el = <circle key={`${s.label}-${si}`} cx="85" cy="85" r={r} fill="none" stroke={s.color} strokeWidth="20" strokeDasharray={`${Math.max(0, len - 3)} ${C}`} strokeDashoffset={-off} transform="rotate(-90 85 85)"><title>{s.label}: {N(s.value)}</title></circle>; off += len; return el; })}
         <text x="85" y="84" textAnchor="middle" fontSize="24" fontWeight="700" fill="var(--ink)" className="font-display">{center}</text>
         <text x="85" y="104" textAnchor="middle" fontSize="11" fill="var(--muted)">{sub}</text>
       </svg>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minWidth: 160 }}>
-        {segments.map((s) => <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}><i style={{ width: 10, height: 10, borderRadius: 3, background: s.color, flex: 'none' }} /><span>{s.label}</span><b className="num" style={{ marginInlineStart: 'auto' }}>{pct(s.value, total)}%</b></div>)}
+        {segments.map((s, si) => <div key={`${s.label}-${si}`} style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13 }}><i style={{ width: 10, height: 10, borderRadius: 3, background: s.color, flex: 'none' }} /><span>{s.label}</span><b className="num" style={{ marginInlineStart: 'auto' }}>{pct(s.value, total)}%</b></div>)}
       </div>
     </div>
   );
@@ -100,7 +100,7 @@ export function Bars({ data, color = 'var(--pri)', height = 220, format = N }: {
         {data.map((d, i) => {
           const h = ((H - B - T) * d.value) / max, x = W - 8 - (i + 1) * bw + bw * 0.18, y = H - B - h;
           return (
-            <g key={d.label}>
+            <g key={`${d.label}-${i}`}>
               <rect x={x} y={y} width={bw * 0.64} height={Math.max(0, h)} rx="5" fill={d.color ?? (color === 'gradient' ? 'url(#barg)' : color)}><title>{d.label}: {format(d.value)}</title></rect>
               <text x={x + bw * 0.32} y={y - 6} textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--ink)">{format(d.value)}</text>
               <text x={x + bw * 0.32} y={H - 10} textAnchor="middle" fontSize="11" fill="var(--muted)">{d.label}</text>
@@ -117,8 +117,8 @@ export function HBars({ data, format = N, color = 'var(--pri)' }: { data: { labe
   const max = Math.max(1, ...data.map((d) => d.value));
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      {data.map((d) => (
-        <div key={d.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 30%) 1fr auto', gap: 10, alignItems: 'center', fontSize: 13 }}>
+      {data.map((d, di) => (
+        <div key={`${d.label}-${di}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 30%) 1fr auto', gap: 10, alignItems: 'center', fontSize: 13 }}>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={d.label}>{d.label}{d.sub && <small className="muted" style={{ display: 'block', fontSize: 11 }}>{d.sub}</small>}</span>
           <div style={{ height: 12, background: 'var(--surface-2)', borderRadius: 8, overflow: 'hidden' }}><i style={{ display: 'block', height: '100%', width: `${(d.value / max) * 100}%`, borderRadius: 8, background: d.color ?? color }} /></div>
           <b className="num" style={{ minWidth: 54, textAlign: 'end' }}>{format(d.value)}</b>

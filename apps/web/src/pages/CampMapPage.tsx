@@ -106,7 +106,7 @@ export function CampMapPage() {
               )}
               {result && <div className="ok-line" style={{ marginTop: 10 }}>✓ {result}</div>}
             </Card>
-          ) : <div className="card"><div className="empty">عرض فقط — تعديل الحدود لمدير المخيم والمؤسسة والمنصة.</div></div>}
+          ) : <div className="card"><div className="empty">عرض فقط — تعديل الحدود لمدير المخيم وأدمن المنصة.</div></div>}
           <Sections campId={g.camp.id} sections={g.sections} canEdit={g.canEdit} edit={(sid) => { setTarget({ kind: 'section', id: sid }); setResult(null); }} changed={done} />
         </div>
       </div>

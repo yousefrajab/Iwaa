@@ -286,6 +286,8 @@ const ACTION: Record<string, string> = {
   'household.verification.VERIFIED': 'اعتمدتها الرقابة', 'household.verification.REJECTED': 'رفضتها الرقابة', 'household.verification.PENDING': 'أُعيدت للمراجعة',
   'household.location': 'ثُبّت مكان الخيمة بالمسح', 'household.transfer': 'نُقلت إلى مخيم آخر', 'household.delete': 'نُقلت إلى المحذوفات', 'household.restore': 'استُرجعت من المحذوفات',
   'project.add-manual': 'أُضيفت يدويًا لكشف مشروع', delivery: 'استلمت مساعدة',
+  'portal.activate': 'فُعّلت بوابة الأسرة (رقم سري جديد)', 'portal.lock': 'أُوقف دخول الأسرة لبوابتها', 'portal.unlock': 'أُعيد تفعيل دخول بوابة الأسرة', 'portal.link': 'أُنشئ رمز ربط تيليجرام للأسرة', 'portal.unlink': 'فُك ربط تيليجرام الأسرة',
+  'request.approve': 'قُبل طلب تحديث من الأسرة', 'request.reject': 'رُفض طلب تحديث من الأسرة', 'photo.set': 'أُضيفت صورة لأحد أفراد الأسرة', 'photo.remove': 'حُذفت صورة أحد أفراد الأسرة', 'history.import': 'سُجّل استلام سابق من كشف ورقي',
 };
 
 /** The family's whole story: registration, edits, decisions, moves between camps, tent, aid, trash. */
@@ -294,18 +296,19 @@ householdsRouter.get('/:id/timeline', async (req, res) => {
   const h = await prisma.household.findFirst({ where: { id: Number(req.params.id), campId: { in: camps }, OR: [{ deletedAt: null }, { deletedAt: { not: null } }] } });
   if (!h) throw notFound('هذه الأسرة غير موجودة أو خارج نطاقك.');
   const [logs, deliveries, stays] = await Promise.all([
-    prisma.auditLog.findMany({ where: { entity: 'household', entityId: h.id, action: { not: 'delivery' } }, include: { user: { select: { name: true, role: true } } }, orderBy: { createdAt: 'asc' } }),
-    prisma.delivery.findMany({ where: { householdId: h.id }, include: { project: { include: { org: true } }, agent: { select: { name: true } }, camp: { select: { name: true } } }, orderBy: { deliveredAt: 'asc' } }),
+    prisma.auditLog.findMany({ where: { OR: [{ entity: 'household', entityId: h.id }, { entity: 'person', entityId: { in: (await prisma.person.findMany({ where: { householdId: h.id }, select: { id: true } })).map((p) => p.id) } }], action: { not: 'delivery' } }, include: { user: { select: { name: true, role: true } } }, orderBy: { createdAt: 'asc' } }),
+    prisma.delivery.findMany({ where: { householdId: h.id }, include: { project: true, agent: { select: { name: true } }, camp: { select: { name: true } } }, orderBy: { deliveredAt: 'asc' } }),
     prisma.residence.findMany({ where: { householdId: h.id }, include: { camp: { select: { name: true } } }, orderBy: { since: 'asc' } }),
   ]);
-  type Ev = { at: Date; kind: string; title: string; detail?: string; by?: string };
+  type Ev = { at: Date; kind: string; title: string; detail?: string; lines?: string[]; by?: string };
   const ev: Ev[] = [];
   for (const l of logs) {
     const d = (l.data ?? {}) as Record<string, unknown>;
     const detail = l.action === 'household.transfer' ? `من ${d.from} إلى ${d.to} — ${d.reason}` : l.action === 'household.delete' ? `السبب: ${d.reason}` : l.action.startsWith('household.verification') && d.note ? `السبب: ${d.note}` : l.action === 'project.add-manual' && d.note ? String(d.note) : undefined;
-    ev.push({ at: l.createdAt, kind: l.action.split('.').slice(0, 2).join('.'), title: ACTION[l.action] ?? l.action, detail, by: l.user ? `${l.user.name} · ${ROLE_LABEL[l.user.role]}` : undefined });
+    const lines = Array.isArray(d.changes) ? (d.changes as string[]) : undefined;
+    ev.push({ at: l.createdAt, kind: l.action.split('.').slice(0, 2).join('.'), title: ACTION[l.action] ?? l.action, detail, lines, by: l.user ? `${l.user.name} · ${ROLE_LABEL[l.user.role]}` : undefined });
   }
-  for (const d of deliveries) ev.push({ at: d.deliveredAt, kind: 'delivery', title: `استلمت: ${d.project.name}`, detail: `${d.project.org.name} · ${d.camp.name}${d.method === 'QR' ? ' · بمسح البطاقة' : ''}`, by: d.agent?.name });
+  for (const d of deliveries) ev.push({ at: d.deliveredAt, kind: 'delivery', title: `استلمت: ${d.project.name}`, detail: `${d.camp.name}${d.method === 'QR' ? ' · بمسح البطاقة' : d.method === 'PAPER' ? ' · كشف ورقي سابق' : ''}`, by: d.agent?.name });
   ev.sort((a, b) => +a.at - +b.at);
   res.json({
     stays: stays.map((s) => ({ camp: s.camp.name, since: s.since, until: s.until })),

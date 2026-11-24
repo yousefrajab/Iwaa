@@ -36,8 +36,8 @@ const yearOf = (date: string | null, year?: string) => (date ? Number(date.slice
 // ── Layout 1: one row per person ──
 const P = {
   headId: 'رقم هوية رب الأسرة', name: 'الاسم الرباعي', relation: 'صلة القرابة', sex: 'الجنس', birthDate: 'تاريخ الميلاد', birthYear: 'سنة الميلاد',
-  life: 'الحالة الحياتية', phone: 'رقم الجوال', altPhone: 'جوال بديل', camp: 'المخيم', shelter: 'رقم الخيمة أو الغرفة', origin: 'السكن الأصلي',
-  displacedOn: 'تاريخ النزوح', noIncome: 'بلا دخل', personId: 'رقم هوية الفرد', marital: 'الحالة الاجتماعية', injury: 'إصابة',
+  life: 'الحالة الحياتية', phone: 'رقم الجوال', altPhone: 'جوال بديل', camp: 'المخيم', origin: 'السكن الأصلي',
+  noIncome: 'بلا دخل', personId: 'رقم هوية الفرد', marital: 'الحالة الاجتماعية', injury: 'إصابة',
   disability: 'إعاقة', chronic: 'مرض مزمن', pregnant: 'حامل', orphan: 'يتيم',
 } as const;
 
@@ -45,7 +45,7 @@ const P = {
 const MEMBERS = 12;
 const F = {
   headId: 'رقم هوية رب الأسرة', headName: 'اسم رب الأسرة الرباعي', headSex: 'جنس رب الأسرة', headBirth: 'تاريخ ميلاد رب الأسرة', marital: 'الحالة الاجتماعية لرب الأسرة',
-  phone: 'رقم الجوال', altPhone: 'جوال بديل', camp: 'المخيم', shelter: 'رقم الخيمة أو الغرفة', origin: 'السكن الأصلي', displacedOn: 'تاريخ النزوح', noIncome: 'بلا دخل',
+  phone: 'رقم الجوال', altPhone: 'جوال بديل', camp: 'المخيم', origin: 'السكن الأصلي', noIncome: 'بلا دخل',
   spouseId: 'هوية الزوج/الزوجة', spouseName: 'اسم الزوج/الزوجة', spouseBirth: 'تاريخ ميلاد الزوج/الزوجة', spouseLife: 'الحالة الحياتية للزوج/الزوجة',
 } as const;
 const memberCols = (k: number) => ({ name: `فرد ${k}: الاسم`, id: `فرد ${k}: الهوية`, birth: `فرد ${k}: تاريخ الميلاد`, sex: `فرد ${k}: الجنس`, relation: `فرد ${k}: الصلة` });
@@ -70,10 +70,10 @@ importRouter.get('/import/template.xlsx', allow('households.import'), async (req
   if (layout === 'families') {
     const m1 = memberCols(1), m2 = memberCols(2), m3 = memberCols(3);
     const ex = [
-      { [F.headId]: '412345678', [F.headName]: 'محمد خالد سليم النجار', [F.headSex]: 'ذكر', [F.headBirth]: '1984-03-12', [F.marital]: 'متزوج', [F.phone]: '0599123456', [F.altPhone]: '0567123456', [F.camp]: c0, [F.shelter]: 'خيمة أ-12', [F.origin]: 'شمال غزة', [F.displacedOn]: '2024-10-15', [F.noIncome]: 'نعم',
+      { [F.headId]: '412345678', [F.headName]: 'محمد خالد سليم النجار', [F.headSex]: 'ذكر', [F.headBirth]: '1984-03-12', [F.marital]: 'متزوج', [F.phone]: '0599123456', [F.altPhone]: '0567123456', [F.camp]: c0, [F.origin]: 'شمال غزة', [F.noIncome]: 'نعم',
         [F.spouseId]: '412345679', [F.spouseName]: 'هدى سعيد عيسى النجار', [F.spouseBirth]: '1988-07-01', [F.spouseLife]: 'حية',
         [m1.name]: 'آدم محمد خالد النجار', [m1.birth]: '2021-02-20', [m1.sex]: 'ذكر', [m2.name]: 'لين محمد خالد النجار', [m2.birth]: '2016-09-05', [m2.sex]: 'أنثى', [m3.name]: 'خالد سليم محمود النجار', [m3.id]: '400111222', [m3.birth]: '1950-01-01', [m3.sex]: 'ذكر', [m3.relation]: 'أب رب الأسرة' },
-      { [F.headId]: '987654321', [F.headName]: 'سعاد جمال فايز الحلو', [F.headSex]: 'أنثى', [F.headBirth]: '1979-11-30', [F.phone]: '0567654321', [F.camp]: c0, [F.shelter]: 'خيمة ب-40', [F.origin]: 'رفح', [F.displacedOn]: '2024-05-08', [F.noIncome]: 'نعم',
+      { [F.headId]: '987654321', [F.headName]: 'سعاد جمال فايز الحلو', [F.headSex]: 'أنثى', [F.headBirth]: '1979-11-30', [F.phone]: '0567654321', [F.camp]: c0, [F.origin]: 'رفح', [F.noIncome]: 'نعم',
         [F.spouseName]: 'إياد سمير فهد الحلو', [F.spouseBirth]: '1975-04-04', [F.spouseLife]: 'متوفى', [m1.name]: 'جنى إياد سمير الحلو', [m1.birth]: '2015-06-10', [m1.sex]: 'أنثى' },
     ];
     const cols: Col[] = FAMILY_HEADERS.map((h) => ({ header: h, key: h, width: /اسم|الاسم/.test(h) ? 28 : 15 }));
@@ -104,7 +104,7 @@ importRouter.get('/import/template.xlsx', allow('households.import'), async (req
   }
   const cols: Col[] = Object.values(P).map((h) => ({ header: h, key: h, width: h === P.name ? 30 : 15 }));
   const ex = [
-    { [P.headId]: '412345678', [P.name]: 'محمد خالد سليم النجار', [P.relation]: 'رب الأسرة', [P.sex]: 'ذكر', [P.birthDate]: '1984-03-12', [P.life]: 'حي', [P.phone]: '0599123456', [P.camp]: c0, [P.shelter]: 'خيمة أ-12', [P.origin]: 'شمال غزة', [P.displacedOn]: '2024-10-15', [P.noIncome]: 'نعم', [P.marital]: 'متزوج' },
+    { [P.headId]: '412345678', [P.name]: 'محمد خالد سليم النجار', [P.relation]: 'رب الأسرة', [P.sex]: 'ذكر', [P.birthDate]: '1984-03-12', [P.life]: 'حي', [P.phone]: '0599123456', [P.camp]: c0, [P.origin]: 'شمال غزة', [P.noIncome]: 'نعم', [P.marital]: 'متزوج' },
     { [P.headId]: '412345678', [P.name]: 'هدى سعيد عيسى النجار', [P.relation]: 'زوجة', [P.sex]: 'أنثى', [P.birthDate]: '1988-07-01', [P.personId]: '412345679', [P.marital]: 'متزوجة', [P.pregnant]: 'نعم' },
     { [P.headId]: '412345678', [P.name]: 'آدم محمد خالد النجار', [P.relation]: 'ابن', [P.sex]: 'ذكر', [P.birthDate]: '2021-02-20', [P.injury]: 'إصابة حرب', [P.disability]: 'إعاقة حركية' },
   ];
@@ -145,7 +145,7 @@ function fromPeople(table: Table, camps: { id: number; name: string }[]): Group[
       rowOf: (i) => (i === null ? head?.row ?? rows[0]!.row : rows[i]?.row ?? rows[0]!.row),
       input: {
         campId: camp?.id ?? 0, headName: hv[P.name] ?? '', headNationalId: headId, phone: phoneOf(hv[P.phone]), altPhone: phoneOf(hv[P.altPhone]) || null,
-        femaleHeaded: sexOf(hv[P.sex] ?? '') === 'F', noIncome: hv[P.noIncome] ? yes(hv[P.noIncome]) : true, origin: hv[P.origin] ?? '', displacedOn: dateOf(hv[P.displacedOn]) ?? '', shelterUnit: hv[P.shelter] ?? '',
+        femaleHeaded: sexOf(hv[P.sex] ?? '') === 'F', noIncome: hv[P.noIncome] ? yes(hv[P.noIncome]) : true, origin: hv[P.origin] ?? '',
         members: rows.map((r) => {
           const v = r.values, bd = dateOf(v[P.birthDate]);
           return { name: v[P.name] ?? '', sex: sexOf(v[P.sex] ?? '') as 'M', birthDate: bd, birthYear: yearOf(bd, v[P.birthYear]), lifeStatus: lifeOf(v[P.life] ?? '') as 'حي', relation: v[P.relation] ?? '',
@@ -177,7 +177,7 @@ function fromFamilies(table: Table, camps: { id: number; name: string }[]): Grou
     }
     return {
       headId: v[F.headId] ?? '', rows: [r.row], headName: v[F.headName] ?? '', campName: v[F.camp] ?? '', errors: [], rowOf: () => r.row,
-      input: { campId: camp?.id ?? 0, headName: v[F.headName] ?? '', headNationalId: v[F.headId] ?? '', phone: phoneOf(v[F.phone]), altPhone: phoneOf(v[F.altPhone]) || null, femaleHeaded: headSex === 'F', noIncome: v[F.noIncome] ? yes(v[F.noIncome]) : true, origin: v[F.origin] ?? '', displacedOn: dateOf(v[F.displacedOn]) ?? '', shelterUnit: v[F.shelter] ?? '', members },
+      input: { campId: camp?.id ?? 0, headName: v[F.headName] ?? '', headNationalId: v[F.headId] ?? '', phone: phoneOf(v[F.phone]), altPhone: phoneOf(v[F.altPhone]) || null, femaleHeaded: headSex === 'F', noIncome: v[F.noIncome] ? yes(v[F.noIncome]) : true, origin: v[F.origin] ?? '', members },
     };
   });
 }
@@ -257,7 +257,7 @@ importRouter.post('/import/commit', big, allow('households.import'), async (req,
 /** The import log: every file this user's scope imported, newest first. */
 importRouter.get('/import/history', allow('households.import'), async (req, res) => {
   const u = req.user!;
-  const where = u.role === 'PLATFORM_ADMIN' ? {} : u.role === 'ORG_ADMIN' ? { user: { orgId: u.orgId } } : { userId: u.id };
+  const where = u.role === 'PLATFORM_ADMIN' ? {} : { userId: u.id };
   const list = await prisma.importBatch.findMany({ where, include: { user: true }, orderBy: { createdAt: 'desc' }, take: 50 });
   res.json({ batches: list.map((b) => ({ id: b.id, at: b.createdAt, fileName: b.fileName, layout: b.format, households: b.households, created: b.created, updated: b.updated, skipped: b.skipped, failed: (b.failed as string[] | null) ?? [], by: b.user.name })) });
 });

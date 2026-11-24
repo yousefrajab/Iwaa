@@ -1,23 +1,22 @@
 import { AID_LABEL, AID_TYPES, defaultCriteria, NEEDS, type AidType, type Criteria, type Need } from '@iwaa/shared';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { Calculator, Megaphone, Save, Send, SlidersHorizontal, Tent } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Card, cx, Hero } from '../components/ui';
-import { get, N, post } from '../lib/api';
+import { N, post } from '../lib/api';
 import { useSession } from '../lib/session';
 
 type Preview = { camps: { campId: number; camp: string; org: string; total: number; eligible: number; suggested: number }[]; eligible: number; unplaced: number };
 const today = () => new Date().toISOString().slice(0, 10);
 const plus = (d: number) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
-const UNITS: Record<AidType, string> = { FOOD: 'سلة', SHELTER: 'خيمة', WATER: 'قسيمة', HYGIENE: 'طرد', BABY: 'طرد', CLOTHES: 'كسوة', CASH: 'مبلغ' };
+const UNITS: Record<AidType, string> = { FOOD: 'سلة', SHELTER: 'خيمة', WATER: 'قسيمة', HYGIENE: 'طرد', BABY: 'طرد', CLOTHES: 'كسوة', CASH: 'مبلغ', OTHER: 'وحدة' };
 
 /** Announce an aid that has arrived: what, how much, the criteria and each camp's share; camps are told at once. */
 export function AnnouncePage() {
   const { user } = useSession();
   const nav = useNavigate();
-  const orgs = useQuery({ queryKey: ['org-list'], queryFn: () => get<{ orgs: { id: number; name: string }[] }>('/users'), enabled: user?.role === 'PLATFORM_ADMIN' });
-  const [f, setF] = useState({ name: '', donorName: '', orgId: '', aidType: 'FOOD' as AidType, unit: 'سلة', quantity: '', startsAt: plus(2), endsAt: plus(14), deadline: plus(5), note: '' });
+  const [f, setF] = useState({ name: '', donorName: '', aidType: 'FOOD' as AidType, unit: 'سلة', quantity: '', startsAt: plus(2), endsAt: plus(14), deadline: plus(5), note: '' });
   const [c, setC] = useState<Criteria>(defaultCriteria('FOOD'));
   const [alloc, setAlloc] = useState<Record<number, string>>({});
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF({ ...f, [k]: v });
@@ -32,7 +31,7 @@ export function AnnouncePage() {
   const sum = Object.values(alloc).reduce((a, v) => a + (Number(v) || 0), 0);
   const save = useMutation({
     mutationFn: (publish: boolean) => post<{ id: number }>('/projects/announce', {
-      ...f, orgId: f.orgId ? Number(f.orgId) : null, quantity: qty, note: f.note || null, criteria: c, publish,
+      ...f, quantity: qty, note: f.note || null, criteria: c, publish,
       allocations: Object.entries(alloc).map(([campId, quota]) => ({ campId: Number(campId), quota: Number(quota) || 0 })),
     }),
     onSuccess: (r) => nav(`/projects/${r.id}`),
@@ -50,8 +49,7 @@ export function AnnouncePage() {
         <div className="fgrid2">
           <label className="fld" style={{ gridColumn: '1 / -1' }}><span>اسم المساعدة *</span><input className="inp" value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="مثال: سلال غذائية — دفعة ديسمبر" maxLength={160} /></label>
           <label className="fld"><span>الجهة المانحة *</span><input className="inp" value={f.donorName} onChange={(e) => set('donorName', e.target.value)} placeholder="مثال: إغاثة غزة" /></label>
-          {user?.role === 'PLATFORM_ADMIN' && <label className="fld"><span>المؤسسة المسؤولة</span><select className="inp" value={f.orgId} onChange={(e) => set('orgId', e.target.value)}><option value="">حسب أول مخيم مشارك</option>{orgs.data?.orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>}
-          <label className="fld"><span>نوع المساعدة</span><select className="inp" value={f.aidType} onChange={(e) => setType(e.target.value as AidType)}>{AID_TYPES.map((t) => <option key={t} value={t}>{AID_LABEL[t]}</option>)}</select></label>
+          <label className="fld"><span>نوع المساعدة</span><select className="inp" value={f.aidType} onChange={(e) => setType(e.target.value as AidType)}>{AID_TYPES.filter((t) => t !== 'OTHER').map((t) => <option key={t} value={t}>{AID_LABEL[t]}</option>)}</select></label>
           <label className="fld"><span>الكمية الواصلة *</span><input className="inp num" inputMode="numeric" value={f.quantity} onChange={(e) => set('quantity', e.target.value.replace(/\D/g, ''))} /></label>
           <label className="fld"><span>الوحدة</span><input className="inp" value={f.unit} onChange={(e) => set('unit', e.target.value)} placeholder="سلة، طرد، خيمة…" /></label>
           <label className="fld"><span>بدء التوزيع</span><input className="inp" type="date" min={today()} value={f.startsAt} onChange={(e) => set('startsAt', e.target.value)} /></label>
@@ -71,7 +69,7 @@ export function AnnouncePage() {
           <div className="rule-nums">
             <label className="fld"><span>أدنى مؤشر هشاشة</span><input className="inp num" type="number" min={0} max={100} value={c.minScore} onChange={(e) => setC({ ...c, minScore: Number(e.target.value) || 0 })} /></label>
             <label className="fld"><span>أقل عدد أفراد</span><input className="inp num" type="number" min={1} max={30} value={c.minSize} onChange={(e) => setC({ ...c, minSize: Number(e.target.value) || 1 })} /></label>
-            <label className="fld"><span>لم تستلم نفس النوع منذ (يوم) · من أي مؤسسة</span><input className="inp num" type="number" min={0} max={365} value={c.sameAidDays} onChange={(e) => setC({ ...c, sameAidDays: Number(e.target.value) || 0 })} /></label>
+            <label className="fld"><span>لم تستلم نفس النوع منذ (يوم) · من أي جهة</span><input className="inp num" type="number" min={0} max={365} value={c.sameAidDays} onChange={(e) => setC({ ...c, sameAidDays: Number(e.target.value) || 0 })} /></label>
             <label className="fld"><span>لم تستلم أي مساعدة منذ (يوم)</span><input className="inp num" type="number" min={0} max={365} value={c.anyAidDays} onChange={(e) => setC({ ...c, anyAidDays: Number(e.target.value) || 0 })} /></label>
           </div>
         </div>
@@ -84,7 +82,7 @@ export function AnnouncePage() {
             <div className="alloc-grid">
               {preview.data.camps.map((x) => (
                 <div key={x.campId} className="bal">
-                  <b>{x.camp}</b><small className="muted">{x.org}</small>
+                  <b>{x.camp}</b>
                   <div className="bal-row"><small>أسر مستحقة</small><b>{N(x.eligible)}</b></div>
                   <label className="fld"><span>حصة المخيم ({f.unit})</span><input className="inp num" inputMode="numeric" value={alloc[x.campId] ?? ''} onChange={(e) => setAlloc({ ...alloc, [x.campId]: e.target.value.replace(/\D/g, '') })} /></label>
                   {Number(alloc[x.campId]) > x.eligible && <small className="warn-t">أكبر من عدد المستحقين فيه ({N(x.eligible)})</small>}

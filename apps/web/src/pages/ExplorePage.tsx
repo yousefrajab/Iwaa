@@ -22,7 +22,7 @@ type Detail = {
   aid30: { aidType: AidType; count: number }[];
   activeProjects: number;
 };
-const AID_COLOR: Record<AidType, string> = { FOOD: 'var(--pri)', SHELTER: 'var(--sky)', WATER: 'var(--teal)', HYGIENE: 'var(--violet)', BABY: 'var(--rose)', CLOTHES: 'var(--amber)', CASH: '#B5469B' };
+const AID_COLOR: Record<AidType, string> = { FOOD: 'var(--pri)', SHELTER: 'var(--sky)', WATER: 'var(--teal)', HYGIENE: 'var(--violet)', BABY: 'var(--rose)', CLOTHES: 'var(--amber)', CASH: '#B5469B' , OTHER: '#64748b'};
 
 /**
  * The front door: a full-screen map of every displacement site, open to everyone (donors, partner
@@ -37,11 +37,13 @@ export function ExplorePage() {
   const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'));
   const q = useQuery({ queryKey: ['public', 'camps'], queryFn: () => get<Overview>('/public/camps'), staleTime: 60_000 });
   const camps = q.data?.camps ?? [];
-  const shown = useMemo(() => camps.filter((c) => !term || c.name.includes(term) || c.region.includes(term) || c.org.name.includes(term)), [camps, term]);
+  const shown = useMemo(() => camps.filter((c) => !term || c.name.includes(term) || c.region.includes(term)), [camps, term]);
   const regions = useMemo(() => [...new Set(shown.map((c) => c.governorate))], [shown]);
   const t = q.data?.totals;
   const toggleTheme = () => { const d = !dark; setDark(d); document.documentElement.classList.toggle('dark', d); try { localStorage.setItem('iwaa-theme', d ? 'dark' : 'light'); } catch { /* private mode */ } };
   // Staff who open the site land straight on the working (live) map; visitors stay on this public one.
+  // Wait for the session before drawing the map: a signed-in user is sent on to the app, and a map torn down mid-start can throw.
+  if (loading) return <div style={{ padding: 40, textAlign: 'center' }} className="muted">جارٍ التحميل…</div>;
   if (!loading && user && !params.get('public')) return <Navigate to={user.role === 'DATA_ADMIN' ? '/registry' : '/map'} replace />;
 
   return (
@@ -54,7 +56,7 @@ export function ExplorePage() {
         <span className="muted ex-tagline">مواقع الإيواء في قطاع غزة واحتياجاتها</span>
         <div style={{ marginInlineStart: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
           <button className="ib" style={{ width: 36, height: 36 }} onClick={toggleTheme} aria-label="تبديل الوضع الليلي">{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
-          {user ? <Link className="btn pri" to="/dashboard"><LayoutDashboard size={15} />لوحة التحكم</Link> : <Link className="btn pri" to="/login"><LogIn size={15} />دخول المؤسسات</Link>}
+          {user ? <Link className="btn pri" to="/dashboard"><LayoutDashboard size={15} />لوحة التحكم</Link> : <Link className="btn pri" to="/login"><LogIn size={15} />دخول الموظفين</Link>}
         </div>
       </header>
 
@@ -151,7 +153,7 @@ function CampPanel({ id, onBack }: { id: number; onBack: () => void }) {
       <div style={{ borderRadius: 16, padding: 14, color: '#fff', background: 'radial-gradient(70% 160% at 0% 0%, rgb(43 209 153 / .4), transparent 60%), linear-gradient(135deg, var(--h1), var(--h2))' }}>
         <span className="tag" style={{ fontSize: 11 }}>{CAMP_TYPE_LABEL[c.type]}</span>
         <h2 className="font-display" style={{ margin: '6px 0 0', fontSize: 19 }}>{c.name}</h2>
-        <div style={{ fontSize: 12, opacity: 0.8 }}>{c.region}، {c.governorate} · {c.org.name}</div>
+        <div style={{ fontSize: 12, opacity: 0.8 }}>{c.region}، {c.governorate}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 6, marginTop: 12 }}>
           {[[N(p.persons), 'فرد'], [N(p.households), 'أسرة'], [`${o}%`, 'إشغال']].map(([v, l]) => <div key={l} style={{ background: 'rgb(255 255 255 / .1)', borderRadius: 10, padding: '6px 8px' }}><b className="font-display num" style={{ fontSize: 17, display: 'block' }}>{v}</b><small style={{ opacity: 0.75, fontSize: 11 }}>{l}</small></div>)}
         </div>
@@ -192,7 +194,7 @@ function CampPanel({ id, onBack }: { id: number; onBack: () => void }) {
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 10, borderRadius: 12, background: 'var(--surface-2)', fontSize: 12.5 }}>
         <Ico Icon={FolderKanban} tone="sky" size={15} small /><span>{d.activeProjects ? `${d.activeProjects} مشاريع إغاثة جارية في هذا الموقع` : 'لا مشاريع جارية الآن في هذا الموقع'}</span>
       </div>
-      <Link to="/login" className="btn pri" style={{ justifyContent: 'center' }}><HandHeart size={15} />مؤسستكم تريد دعم هذا الموقع؟</Link>
+      <Link to="/login" className="btn pri" style={{ justifyContent: 'center' }}><HandHeart size={15} />تريدون دعم هذا الموقع؟</Link>
     </div>
   );
 }

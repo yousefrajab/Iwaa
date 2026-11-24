@@ -31,7 +31,7 @@ export function AnnouncementPanel({ projectId }: { projectId: number }) {
   const fail = (e: unknown) => setErr((e as Error).message);
 
   return (
-    <Card title="إعلان المساعدة" hint={`${p.org} · أُعلنت ${p.publishedAt ? dateAr(p.publishedAt) : 'مسودة'}`} Icon={Megaphone} tone="amber"
+    <Card title="إعلان المساعدة" hint={`أُعلنت ${p.publishedAt ? dateAr(p.publishedAt) : 'مسودة'}`} Icon={Megaphone} tone="amber"
       right={publisher && <button className="btn sm" disabled={remind.isPending} onClick={() => remind.mutate()}><BellRing size={14} /> {remind.isSuccess ? `ذُكِّر ${remind.data.reminded} مخيم ✓` : 'تذكير المتأخرين'}</button>}>
       <div className="ann">
         <div className="ann-msg">

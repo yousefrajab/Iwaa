@@ -8,6 +8,7 @@ import { BaseMap, FitTo, ringOf, TentPicker } from '../components/maps';
 import { Card, ErrorBox, Hero, Pill, Skeleton } from '../components/ui';
 import { ApiError, get, post } from '../lib/api';
 import { flash } from '../lib/live';
+import { enqueueFamily, getQueued, isNetworkError, removeFamily } from '../lib/offlineFamilies';
 import type { Family } from './CivilPage';
 
 type Camp = { id: number; name: string; latitude: number; longitude: number; boundary: GeoJSON.Polygon };
@@ -48,14 +49,24 @@ function HouseholdFormInner() {
   const [params] = useSearchParams();
   const nav = useNavigate();
   const qc = useQueryClient();
-  const opts = useQuery({ queryKey: ['household-form-options'], queryFn: () => get<{ camps: Camp[] }>('/households/form-options') });
+  // The camp list (and its map) is kept on the device, so the form still opens with no network.
+  const opts = useQuery({
+    queryKey: ['household-form-options'],
+    queryFn: async () => {
+      try { const r = await get<{ camps: Camp[] }>('/households/form-options'); try { localStorage.setItem('iwaa-form-options', JSON.stringify(r)); } catch { /* full */ } return r; }
+      catch (e) { if (isNetworkError(e)) { try { const c = localStorage.getItem('iwaa-form-options'); if (c) return JSON.parse(c) as { camps: Camp[] }; } catch { /* none */ } } throw e; }
+    },
+  });
   const existing = useQuery({ queryKey: ['household', id], queryFn: () => get<Loaded>(`/households/${id}`), enabled: editing });
-  const [form, setForm] = useState<Form | null>(editing ? null : { campId: '', headName: '', headNationalId: params.get('nid')?.replace(/\D/g, '').slice(0, 9) ?? '', phone: '', altPhone: '', femaleHeaded: false, noIncome: true, origin: '', displacedOn: '', shelterUnit: '', residesInCamp: true, outsideRole: '', outsideNote: '', members: [blankMember('رب الأسرة')] });
-  const [tent, setTent] = useState<[number, number] | null>(null);
+  // Reopening a family kept on the device (to correct it): the form comes back exactly as it was.
+  const draftId = params.get('draft');
+  const draft = draftId ? (getQueued(draftId)?.snapshot as { form: Form; tent: [number, number] | null; kind: 'normal' | 'husband' | 'wife'; husband: { name: string; id: string }; another: boolean } | undefined) : undefined;
+  const [form, setForm] = useState<Form | null>(editing ? null : draft?.form ?? { campId: '', headName: '', headNationalId: params.get('nid')?.replace(/\D/g, '').slice(0, 9) ?? '', phone: '', altPhone: '', femaleHeaded: false, noIncome: true, origin: '', displacedOn: '', shelterUnit: '', residesInCamp: true, outsideRole: '', outsideNote: '', members: [blankMember('رب الأسرة')] });
+  const [tent, setTent] = useState<[number, number] | null>(draft?.tent ?? null);
   // Polygamy: a normal family, the husband's household (he is its head), or a wife's household (she is the head; he is only named).
-  const [kind, setKind] = useState<'normal' | 'husband' | 'wife'>(params.get('husbandId') ? 'wife' : 'normal');
-  const [husband, setHusband] = useState({ name: params.get('husbandName') ?? '', id: params.get('husbandId') ?? '' });
-  const [another, setAnother] = useState(true);
+  const [kind, setKind] = useState<'normal' | 'husband' | 'wife'>(draft?.kind ?? (params.get('husbandId') ? 'wife' : 'normal'));
+  const [husband, setHusband] = useState(draft?.husband ?? { name: params.get('husbandName') ?? '', id: params.get('husbandId') ?? '' });
+  const [another, setAnother] = useState(draft?.another ?? true);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [sizeText, setSizeText] = useState<string | null>(null);
   const [openHealth, setOpenHealth] = useState<Set<number>>(new Set());
@@ -76,8 +87,19 @@ function HouseholdFormInner() {
   const [skip, setSkip] = useState<Set<string>>(new Set());
 
   const save = useMutation({
-    mutationFn: (body: unknown) => (editing ? fetch(`/api/v1/households/${id}`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new ApiError(r.status, d.error, d.fields); return d; }) : post<{ household: { id: number; code: string } }>('/households', body)),
-    onSuccess: (d: { household: { id: number; headName?: string }; created?: boolean; was?: string | null; missing?: number }) => {
+    mutationFn: async (body: unknown) => {
+      if (editing) return fetch(`/api/v1/households/${id}`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new ApiError(r.status, d.error, d.fields); return d; });
+      // A new family that cannot be sent (no network) waits on the device and is sent by itself later.
+      try { return await post<{ household: { id: number; code: string } }>('/households', body); }
+      catch (e) {
+        if (!isNetworkError(e)) throw e;
+        const qid = enqueueFamily(body, { form, tent, kind, husband, another }, String((body as { headName?: string }).headName ?? ''), opts.data?.camps.find((c) => String(c.id) === form?.campId)?.name ?? '');
+        return { queued: qid } as { queued: string };
+      }
+    },
+    onSuccess: (d: { household?: { id: number; headName?: string }; queued?: string; created?: boolean; was?: string | null; missing?: number }) => {
+      if (draftId) removeFamily(draftId);
+      if (d.queued || !d.household) { flash('warn', 'حُفظت الأسرة على الجهاز', 'لا يوجد اتصال الآن: ستُرسل تلقائيًا عند عودته، وتجدها في «أسر محفوظة على الجهاز».'); nav('/offline'); return; }
       const name = d.household.headName ?? '';
       const link = `/households/${d.household.id}`;
       if (d.created) flash('ok', `تمت إضافة أسرة ${name}`, 'بانتظار اعتماد عضو رقابة المخيم.', link);

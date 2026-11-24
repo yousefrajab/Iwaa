@@ -6,7 +6,16 @@ import './index.css';
 import { AppLayout } from './layouts/AppLayout';
 import { FamilyPortal } from './pages/FamilyPortal';
 import { ReceivedPage } from './pages/ReceivedPage';
+import { HistoryImportPage } from './pages/HistoryImportPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { BackupsPage } from './pages/BackupsPage';
+import { AlertsPage } from './pages/AlertsPage';
+import { AssistantPage } from './pages/AssistantPage';
+import { PriorityPage } from './pages/PriorityPage';
+import { OfflinePage } from './pages/OfflinePage';
+import { OutboxPage } from './pages/OutboxPage';
+import { HealthPage } from './pages/HealthPage';
+import { OfficialReportPrint, OfficialReportsPage, VerifyPage } from './pages/OfficialReportPages';
 import { AidCampPage, AidReportsPage } from './pages/AidReportsPage';
 import { SheetPage } from './pages/SheetPage';
 import { LabelsPage } from './pages/LabelsPage';
@@ -56,6 +65,8 @@ const router = createBrowserRouter([
   { path: '/family', element: <FamilyPortal /> },
   { path: '/print/projects/:id/sheet', element: <SheetPage /> },
   { path: '/print/camps/:id/labels', element: <LabelsPage /> },
+  { path: '/print/official/:id', element: <OfficialReportPrint /> },
+  { path: '/verify/:code', element: <VerifyPage /> },
   { path: '/print/reports/:id', element: <ReportPrintPage /> },
   // The front door is the map, open to everyone (aggregated numbers only), like Balligh.
   { path: '/', element: <ExplorePage /> },
@@ -77,7 +88,16 @@ const router = createBrowserRouter([
       { path: '/oversight/reports/:id', element: <ReportPage /> },
       { path: '/oversight/reports/:id/edit', element: <ReportEditPage /> },
       { path: '/received', element: <ReceivedPage /> },
+      { path: '/history-import', element: <HistoryImportPage /> },
       { path: '/profile', element: <ProfilePage /> },
+      { path: '/backups', element: <BackupsPage /> },
+      { path: '/alerts', element: <AlertsPage /> },
+      { path: '/assistant', element: <AssistantPage /> },
+      { path: '/priority', element: <PriorityPage /> },
+      { path: '/offline', element: <OfflinePage /> },
+      { path: '/outbox', element: <OutboxPage /> },
+      { path: '/health', element: <HealthPage /> },
+      { path: '/official-reports', element: <OfficialReportsPage /> },
       { path: '/profile/:id', element: <ProfilePage /> },
       { path: '/aid-reports', element: <AidReportsPage /> },
       { path: '/aid-reports/:project/:camp', element: <AidCampPage /> },

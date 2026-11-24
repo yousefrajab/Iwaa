@@ -21,10 +21,10 @@ const slotFmt = (d: string) => new Date(d).toLocaleString('ar-EG-u-nu-latn', { w
 const put = (path: string, body: unknown) => fetch(`/api/v1${path}`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(async (r) => { const d = await r.json(); if (!r.ok) throw new ApiError(r.status, d.error, d.fields); return d; });
 
 /** The whole distribution flow of one project, camp by camp. */
-export function Distribution({ projectId, stage, orgId, quotas, announced, canEdit }: { projectId: number; stage: ProjectStage; orgId: number; quotas: Quota[]; announced?: boolean; canEdit?: boolean }) {
+export function Distribution({ projectId, stage, quotas, announced, canEdit }: { projectId: number; stage: ProjectStage; quotas: Quota[]; announced?: boolean; canEdit?: boolean }) {
   const { user } = useSession();
   const manage = can(user?.role, 'aid.manage');
-  const editor = canEdit ?? (user?.role === 'PLATFORM_ADMIN' || (user?.role === 'ORG_ADMIN' && user.org?.id === orgId));
+  const editor = canEdit ?? user?.role === 'PLATFORM_ADMIN';
   const [camp, setCamp] = useState(quotas[0]?.campId ?? 0);
   const qc = useQueryClient();
   const refresh = () => { void qc.invalidateQueries({ queryKey: ['aid', projectId] }); void qc.invalidateQueries({ queryKey: ['projects'] }); };
@@ -71,7 +71,7 @@ function Rules({ projectId, editable }: { projectId: number; editable: boolean }
   const toggle = (n: Need) => set('needs', cur.needs.includes(n) ? cur.needs.filter((x) => x !== n) : [...cur.needs, n]);
   const dis = !editable;
   return (
-    <Card title="شروط الاستحقاق والأولوية" hint="تُطبَّق على كل الأسر عند الترشيح التلقائي، ومنع التكرار يشمل كل المؤسسات" Icon={Filter} tone="amber"
+    <Card title="شروط الاستحقاق والأولوية" hint="تُطبَّق على كل الأسر عند الترشيح التلقائي، ومنع التكرار يشمل كل الجهات" Icon={Filter} tone="amber"
       right={<div className="row-tools">
         <button className="btn sm" onClick={() => preview.mutate(cur)} disabled={preview.isPending}><Sparkles size={14} /> {preview.isPending ? 'جارٍ الحساب…' : 'معاينة الأعداد'}</button>
         {editable && c && <button className="btn pri sm" onClick={() => save.mutate(cur)} disabled={save.isPending}><Save size={14} /> حفظ الشروط</button>}
@@ -87,7 +87,7 @@ function Rules({ projectId, editable }: { projectId: number; editable: boolean }
         <div className="rule-nums">
           <Num label="أدنى مؤشر هشاشة" v={cur.minScore} set={(v) => set('minScore', v)} max={100} dis={dis} />
           <Num label="أقل عدد أفراد" v={cur.minSize} set={(v) => set('minSize', v)} min={1} max={30} dis={dis} />
-          <Num label="لم تستلم نفس النوع منذ (يوم)" v={cur.sameAidDays} set={(v) => set('sameAidDays', v)} max={365} dis={dis} hint="من أي مؤسسة" />
+          <Num label="لم تستلم نفس النوع منذ (يوم)" v={cur.sameAidDays} set={(v) => set('sameAidDays', v)} max={365} dis={dis} hint="من أي جهة" />
           <Num label="لم تستلم أي مساعدة منذ (يوم)" v={cur.anyAidDays} set={(v) => set('anyAidDays', v)} max={365} dis={dis} hint="0 = بلا شرط" />
           <Num label="أسر في كل موعد" v={cur.perSlot} set={(v) => set('perSlot', v)} min={5} max={500} dis={dis} />
           <Num label="مدة الموعد (دقيقة)" v={cur.slotMinutes} set={(v) => set('slotMinutes', v)} min={10} max={240} dis={dis} />
@@ -224,7 +224,7 @@ function Step({ n, label, value, of, tone }: { n: number; label: string; value: 
 }
 
 function FunnelBox({ f, nominated, waiting, close }: { f: Funnel; nominated: number; waiting: number; close: () => void }) {
-  const out: [string, number][] = [['غير متحقق منها', f.notVerified], ['هشاشة أقل من المطلوب', f.lowScore], ['عدد أفراد أقل', f.small], ['لا تملك الاحتياج المطلوب', f.noNeed], ['استلمت نفس النوع مؤخرًا (أي مؤسسة)', f.sameAid], ['استلمت مساعدة مؤخرًا', f.anyAid], ['استلمت هذا المشروع', f.already]];
+  const out: [string, number][] = [['غير متحقق منها', f.notVerified], ['هشاشة أقل من المطلوب', f.lowScore], ['عدد أفراد أقل', f.small], ['لا تملك الاحتياج المطلوب', f.noNeed], ['استلمت نفس النوع مؤخرًا (من أي جهة)', f.sameAid], ['استلمت مساعدة مؤخرًا', f.anyAid], ['استلمت هذا المشروع', f.already]];
   return (
     <div className="funnel-box">
       <button className="ib sm close" onClick={close} aria-label="إغلاق"><X size={14} /></button>
@@ -261,6 +261,7 @@ function Notices({ projectId, campId, done }: { projectId: number; campId: numbe
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['aid', projectId, 'notices', campId], queryFn: () => get<{ notices: Notice[] }>(`/projects/${projectId}/notices?camp=${campId}`) });
   const [onlyNew, setOnlyNew] = useState(true);
+  const auto = useMutation({ mutationFn: () => post<{ total: number; sent: number; dry: number; failed: number; skipped: number; provider: { live: boolean } }>('/messages/notices', { projectId, campId, onlyNew }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['aid', projectId, 'notices', campId] }); done(); } });
   const mark = useMutation({ mutationFn: (ids: number[]) => post(`/projects/${projectId}/notices/sent`, { ids }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['aid', projectId, 'notices', campId] }); done(); } });
   const list = (q.data?.notices ?? []).filter((n) => !onlyNew || !n.notifiedAt);
   const open = (n: Notice, via: 'wa' | 'sms') => { window.open(via === 'wa' ? n.whatsapp! : n.sms, '_blank'); mark.mutate([n.id]); };
@@ -270,9 +271,12 @@ function Notices({ projectId, campId, done }: { projectId: number; campId: numbe
       <p className="muted">اضغط واتساب أو SMS لكل أسرة فتُفتح الرسالة جاهزة على جهازك وتُعلَّم «أُبلغت». للإرسال الجماعي عبر بوابة رسائل، نزّل ملف الرسائل.</p>
       <div className="row-tools">
         <label className="check"><input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} /> غير المبلَّغة فقط</label>
+        <button className="btn pri sm" disabled={auto.isPending || !list.length} onClick={() => { if (confirm(`إرسال ${list.length} رسالة تلقائيًا؟ تصل كل أسرة بأفضل وسيلة متاحة لها (تيليجرام ثم رسالة نصية).`)) auto.mutate(); }}><Send size={14} /> {auto.isPending ? 'جارٍ الإرسال…' : `إرسال تلقائي للكل (${list.length})`}</button>
         <button className="btn sm" onClick={() => void download(`/projects/${projectId}/notices.xlsx?camp=${campId}`)}>ملف رسائل SMS (Excel)</button>
         {!!list.length && <button className="btn sm" onClick={() => { if (confirm(`تعليم ${list.length} أسرة كمُبلَّغة؟`)) mark.mutate(list.map((n) => n.id)); }}><Send size={14} /> تعليم الكل كمُبلَّغ</button>}
       </div>
+      {auto.isSuccess && <div className="signup-ok" role="status">{auto.data.provider.live ? `أُرسلت ${N(auto.data.sent)} رسالة` : `وضع تجريبي: سُجّلت ${N(auto.data.dry)} رسالة ولم تُرسل فعليًا (المزوّد غير مضبوط)`}{auto.data.failed ? ` · فشل ${N(auto.data.failed)}` : ''}{auto.data.skipped ? ` · تُجوهل ${N(auto.data.skipped)} (طلبوا عدم الإرسال)` : ''} — التفاصيل في «سجل الرسائل».</div>}
+      {auto.isError && <div className="err-line">{(auto.error as Error).message}</div>}
       {q.data && list[0] && <div className="notice-sample"><small>نص الرسالة:</small><p>{list[0].text}</p></div>}
       <div className="notice-list">
         {list.slice(0, 60).map((n) => (

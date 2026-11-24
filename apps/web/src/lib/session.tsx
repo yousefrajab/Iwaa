@@ -10,7 +10,20 @@ const Ctx = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
-  const me = useQuery({ queryKey: ['me'], queryFn: () => get<{ user: User | null }>('/auth/me'), staleTime: Infinity });
+  // Offline, the session cannot be asked: reopen with the user remembered from the last online visit.
+  const me = useQuery({
+    queryKey: ['me'], staleTime: Infinity,
+    queryFn: async () => {
+      try {
+        const r = await get<{ user: User | null }>('/auth/me');
+        try { if (r.user) localStorage.setItem('iwaa-me', JSON.stringify(r.user)); else localStorage.removeItem('iwaa-me'); } catch { /* private mode */ }
+        return r;
+      } catch (e) {
+        if ((e as { status?: number }).status === 0) { try { const c = localStorage.getItem('iwaa-me'); if (c) return { user: JSON.parse(c) as User }; } catch { /* nothing remembered */ } }
+        throw e;
+      }
+    },
+  });
   // True after pressing "sign out" in this tab: the login page then opens without "come back to…".
   const [signedOut, setSignedOut] = useState(false);
   const value: Session = {

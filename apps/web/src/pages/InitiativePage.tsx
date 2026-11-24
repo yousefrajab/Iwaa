@@ -7,7 +7,7 @@ import { Card, Hero } from '../components/ui';
 import { post } from '../lib/api';
 
 const plus = (d: number) => new Date(Date.now() + d * 86400000).toISOString().slice(0, 10);
-const UNITS: Record<AidType, string> = { FOOD: 'سلة', SHELTER: 'خيمة', WATER: 'قسيمة', HYGIENE: 'طرد', BABY: 'طرد', CLOTHES: 'كسوة', CASH: 'مبلغ' };
+const UNITS: Record<AidType, string> = { FOOD: 'سلة', SHELTER: 'خيمة', WATER: 'قسيمة', HYGIENE: 'طرد', BABY: 'طرد', CLOTHES: 'كسوة', CASH: 'مبلغ', OTHER: 'وحدة' };
 
 /** A camp's own aid: a group or person brought something for this camp only. The manager runs it; oversight sees it. */
 export function InitiativePage() {
@@ -29,7 +29,7 @@ export function InitiativePage() {
         <div className="fgrid2">
           <label className="fld" style={{ gridColumn: '1 / -1' }}><span>اسم المساعدة *</span><input className="inp" value={f.name} onChange={(e) => set('name', e.target.value)} placeholder="مثال: طرود غذائية من مبادرة أهل الخير" maxLength={160} /></label>
           <label className="fld"><span>المبادرة أو المتبرع *</span><input className="inp" value={f.donorName} onChange={(e) => set('donorName', e.target.value)} placeholder="مثال: مبادرة شباب الحي" /></label>
-          <label className="fld"><span>نوع المساعدة</span><select className="inp" value={f.aidType} onChange={(e) => setF({ ...f, aidType: e.target.value as AidType, unit: UNITS[e.target.value as AidType] })}>{AID_TYPES.map((t) => <option key={t} value={t}>{AID_LABEL[t]}</option>)}</select></label>
+          <label className="fld"><span>نوع المساعدة</span><select className="inp" value={f.aidType} onChange={(e) => setF({ ...f, aidType: e.target.value as AidType, unit: UNITS[e.target.value as AidType] })}>{AID_TYPES.filter((t) => t !== 'OTHER').map((t) => <option key={t} value={t}>{AID_LABEL[t]}</option>)}</select></label>
           <label className="fld"><span>الكمية *</span><input className="inp num" inputMode="numeric" value={f.quantity} onChange={(e) => set('quantity', e.target.value.replace(/\D/g, ''))} /></label>
           <label className="fld"><span>الوحدة</span><input className="inp" value={f.unit} onChange={(e) => set('unit', e.target.value)} /></label>
           <label className="fld"><span>بدء التوزيع</span><input className="inp" type="date" value={f.startsAt} onChange={(e) => set('startsAt', e.target.value)} /></label>

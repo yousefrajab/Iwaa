@@ -75,3 +75,11 @@ publicRouter.get('/camps/:id', async (req, res) => {
     activeProjects: projects,
   });
 });
+
+/** Is this report genuine? Anyone holding the printed code can check it: totals only, never names. */
+publicRouter.get('/verify/:code', async (req, res) => {
+  const r = await prisma.issuedReport.findUnique({ where: { code: String(req.params.code).toUpperCase() } });
+  if (!r || r.verifyKey !== String(req.query.k ?? '')) { res.status(404).json({ valid: false }); return; }
+  const s = r.snapshot as { kind: string; totals: Record<string, number>; project?: { name: string; donor: string; aid: string }; period?: { from: string | null; to: string | null } };
+  res.json({ valid: true, revoked: !!r.revokedAt, code: r.code, title: r.title, kind: r.kind, issuedAt: r.issuedAt, totals: s.totals, project: s.project ? { name: s.project.name, donor: s.project.donor, aid: s.project.aid } : null, period: s.period ?? null });
+});

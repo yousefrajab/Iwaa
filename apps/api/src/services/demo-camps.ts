@@ -43,7 +43,7 @@ export async function seedCampOps() {
     const idx = camps.indexOf(c);
     const email = idx ? `cmonitor${idx + 1}@iwaa.test` : 'cmonitor@iwaa.test';
     if (!(await prisma.user.findUnique({ where: { email } }))) await prisma.user.create({ data: { name: idx ? `رقابة ${c.name}` : 'أ. منى الدحدوح', email, role: 'CAMP_MONITOR', campId: c.id, passwordHash: pw } });
-    const manager = await prisma.user.findFirst({ where: { campId: c.id, role: 'CAMP_MANAGER' } }) ?? await prisma.user.findFirst({ where: { orgId: c.orgId, role: 'ORG_ADMIN' } });
+    const manager = await prisma.user.findFirst({ where: { campId: c.id, role: 'CAMP_MANAGER' } });
     const by = manager?.id ?? monitor.id;
 
     // Money in and out over the last two months.

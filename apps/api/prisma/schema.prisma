@@ -11,6 +11,7 @@ datasource db {
 
 enum Role {
   PLATFORM_ADMIN
+  /// Retired (organizations were removed): kept only so old rows stay valid. Never granted.
   ORG_ADMIN
   SUPERVISOR
   MONITOR
@@ -50,12 +51,15 @@ enum AidType {
   BABY
   CLOTHES
   CASH
+  OTHER
 }
 
 enum ProofMethod {
   QR
   SMS
   SIGNATURE
+  /// Imported from a paper list handed out before the platform (the family's name was on that list).
+  PAPER
 }
 
 /// A relief organization working on the platform; its data is separate from other organizations'.
@@ -160,11 +164,14 @@ model Household {
   telegramChatId String?      @db.VarChar(30)
   telegramLinkedAt DateTime?
   portalLocked   Boolean      @default(false)
+  /// The family asked not to be messaged by SMS / WhatsApp / Telegram (staff can set it).
+  messagingOptOut Boolean     @default(false)
   /// The family's portal password (hashed). Null = portal not activated, or stopped (e.g. the family was deleted).
   portalHash     String?      @db.VarChar(200)
   portalMustChange Boolean    @default(false)
   portalActivatedAt DateTime?
   requests       FamilyRequest[]
+  messages       OutboundMessage[]
   portalLinks    PortalLink[]
   tickets        FamilyTicket[]
   campId         Int
@@ -539,6 +546,8 @@ model Project {
   orgId      Int
   donorId    Int
   aidType    AidType
+  /// For aidType OTHER: the kind of aid, as typed by the user (e.g. «أدوية»).
+  aidLabel   String?        @db.VarChar(40)
   stage      ProjectStage
   target     Int
   unit       String         @db.VarChar(20)
@@ -725,4 +734,68 @@ model FamilyRequest {
   camp        Camp      @relation(fields: [campId], references: [id])
 
   @@index([campId, status, createdAt])
+}
+
+/// Someone who received an aid before the platform, whose family is not registered yet: kept by ID number and turned into a
+/// real delivery the moment a family holding that ID is registered.
+model PendingDelivery {
+  id          Int      @id @default(autoincrement())
+  projectId   Int
+  nationalId  String   @db.VarChar(9)
+  name        String?  @db.VarChar(120)
+  receivedAt  DateTime
+  campId      Int?
+  createdById Int
+  createdAt   DateTime @default(now())
+
+  @@unique([projectId, nationalId])
+  @@index([nationalId])
+}
+
+/// What oversight decided about a suspicious pattern (see services/alerts.ts): confirmed as a problem, or dismissed as harmless.
+model AlertReview {
+  key       String   @id @db.VarChar(64)
+  status    String   @db.VarChar(10) // CONFIRMED | DISMISSED
+  note      String?  @db.VarChar(300)
+  byId      Int
+  at        DateTime @default(now())
+}
+
+/// Every message the platform sent (or tried to) to a family: SMS, WhatsApp or Telegram, with its result.
+model OutboundMessage {
+  id          Int      @id @default(autoincrement())
+  householdId Int?
+  phone       String?  @db.VarChar(20)
+  channel     String   @db.VarChar(10) // SMS | WHATSAPP | TELEGRAM
+  kind        String   @db.VarChar(10) // NOTICE | CUSTOM | POST
+  body        String   @db.Text
+  status      String   @db.VarChar(10) // SENT | FAILED | DRY | SKIPPED
+  provider    String   @db.VarChar(20)
+  error       String?  @db.VarChar(300)
+  projectId   Int?
+  createdById Int?
+  createdAt   DateTime @default(now())
+  household   Household? @relation(fields: [householdId], references: [id], onDelete: SetNull)
+
+  @@index([householdId, createdAt])
+  @@index([createdAt])
+}
+
+/// An official, numbered report (for a donor or a partner): a frozen snapshot of the figures, signed on paper, and verifiable
+/// online by its code (the public page shows only totals, never names).
+model IssuedReport {
+  id         Int       @id @default(autoincrement())
+  code       String    @unique @db.VarChar(20)
+  verifyKey  String    @db.VarChar(12)
+  kind       String    @db.VarChar(10) // PROJECT | PERIOD
+  title      String    @db.VarChar(200)
+  projectId  Int?
+  campIds    Json
+  notes      String?   @db.VarChar(1500)
+  snapshot   Json
+  issuedById Int
+  issuedAt   DateTime  @default(now())
+  revokedAt  DateTime?
+
+  @@index([issuedAt])
 }

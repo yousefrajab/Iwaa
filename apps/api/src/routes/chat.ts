@@ -24,21 +24,20 @@ const isOversight = (r: string) => (OVERSIGHT as readonly string[]).includes(r);
 export function peopleWhere(u: SessionUser): Prisma.UserWhereInput {
   if (u.role === 'PLATFORM_ADMIN' || u.role === 'MONITOR') return {};
   if (u.role === 'CAMP_MONITOR') return { OR: [{ role: { in: ['PLATFORM_ADMIN', 'MONITOR', 'CAMP_MONITOR'] } }, { campId: u.campId ?? -1 }] };
-  return { OR: [{ orgId: u.orgId ?? -1 }, { role: { in: ['PLATFORM_ADMIN', 'MONITOR'] } }, ...(u.campId ? [{ role: 'CAMP_MONITOR' as const, campId: u.campId }] : [])] };
+  // Everyone else talks with the platform, oversight, and the people of their own camp(s) (including the supervisors over them).
+  if (u.role === 'SUPERVISOR') return { OR: [{ role: { in: ['PLATFORM_ADMIN', 'MONITOR', 'SUPERVISOR'] } }, { campId: { in: u.campIds } }] };
+  return { OR: [{ role: { in: ['PLATFORM_ADMIN', 'MONITOR'] } }, { campId: u.campId ?? -1 }, ...(u.campId ? [{ role: 'SUPERVISOR' as const, supervised: { some: { campId: u.campId } } }] : [])] };
 }
 
 /** The department channels this user belongs to. */
 async function channelsFor(u: SessionUser): Promise<Channel[]> {
   const out: Channel[] = [];
-  if (u.role === 'PLATFORM_ADMIN' || u.role === 'ORG_ADMIN') out.push({ key: 'platform', kind: 'platform', title: 'إدارة المنصة والمؤسسات', orgId: null, campId: null });
+  if (u.role === 'PLATFORM_ADMIN' || u.role === 'SUPERVISOR') out.push({ key: 'platform', kind: 'platform', title: 'إدارة المنصة والمشرفون', orgId: null, campId: null });
   // Oversight's own channel: higher oversight and every camp's oversight member (reports, findings, coordination).
   if (u.role === 'PLATFORM_ADMIN' || isOversight(u.role)) out.push({ key: 'oversight', kind: 'oversight', title: 'الرقابة العليا وأعضاء الرقابة', orgId: null, campId: null });
   if (u.role === 'MONITOR') return out;
-  const orgs = u.role === 'PLATFORM_ADMIN' ? await prisma.organization.findMany({ orderBy: { id: 'asc' } }) : u.orgId ? await prisma.organization.findMany({ where: { id: u.orgId } }) : [];
-  for (const o of orgs) out.push({ key: `org:${o.id}`, kind: 'org', title: `${o.name} · كل الفريق`, orgId: o.id, campId: null });
   const camps = u.role === 'PLATFORM_ADMIN' ? await prisma.camp.findMany({ orderBy: { id: 'asc' } })
-    : u.role === 'ORG_ADMIN' ? await prisma.camp.findMany({ where: { orgId: u.orgId ?? -1 }, orderBy: { id: 'asc' } })
-      : u.role === 'SUPERVISOR' ? await prisma.camp.findMany({ where: { id: { in: u.campIds } }, orderBy: { id: 'asc' } })
+    : u.role === 'SUPERVISOR' ? await prisma.camp.findMany({ where: { id: { in: u.campIds } }, orderBy: { id: 'asc' } })
         : u.campId ? await prisma.camp.findMany({ where: { id: u.campId } }) : [];
   for (const c of camps) out.push({ key: `camp:${c.id}`, kind: 'camp', title: `فريق ${c.name}`, orgId: c.orgId, campId: c.id });
   return out;
@@ -48,9 +47,8 @@ async function channelsFor(u: SessionUser): Promise<Channel[]> {
 async function audience(c: Conversation): Promise<number[]> {
   if (c.kind === 'direct') return (await prisma.conversationMember.findMany({ where: { conversationId: c.id } })).map((m) => m.userId);
   const where: Prisma.UserWhereInput = c.kind === 'oversight' ? { role: { in: ['PLATFORM_ADMIN', 'MONITOR', 'CAMP_MONITOR'] } }
-    : c.kind === 'platform' ? { role: { in: ['PLATFORM_ADMIN', 'ORG_ADMIN'] } }
-    : c.kind === 'org' ? { OR: [{ orgId: c.orgId }, { role: 'PLATFORM_ADMIN' }] }
-      : { OR: [{ campId: c.campId }, { role: 'ORG_ADMIN', orgId: c.orgId }, { role: 'SUPERVISOR', supervised: { some: { campId: c.campId ?? -1 } } }, { role: 'PLATFORM_ADMIN' }] };
+    : c.kind === 'platform' ? { role: { in: ['PLATFORM_ADMIN', 'SUPERVISOR'] } }
+    : { OR: [{ campId: c.campId }, { role: 'SUPERVISOR', supervised: { some: { campId: c.campId ?? -1 } } }, { role: 'PLATFORM_ADMIN' }] };
   return (await prisma.user.findMany({ where: { active: true, ...where }, select: { id: true } })).map((u) => u.id);
 }
 

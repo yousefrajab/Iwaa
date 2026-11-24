@@ -5,6 +5,7 @@ import { useSession } from '../lib/session';
 import { Link, useParams } from 'react-router';
 import { Gauge } from '../components/charts';
 import { PortalCard } from '../components/portal-card';
+import { MessageCard } from '../components/message-card';
 import { deletePhoto, PhotoEditor, putPhoto } from '../components/photo';
 import { LifeActions, LifeTimeline, StatusBanner } from '../components/household-life';
 import { QrCode as HouseholdQr } from '../components/qr';
@@ -23,8 +24,8 @@ type Detail = {
   openProjects: { id: number; name: string }[];
   polygamy: { husband: { name: string; nationalId: string; isThis: boolean }; isWife: boolean; others: { id: number; code: string; headName: string; size: number; camp: string; role: string }[]; hidden: number } | null;
 };
-const AID_TONE: Record<AidType, Tone> = { FOOD: 'pri', SHELTER: 'sky', WATER: 'teal', HYGIENE: 'violet', BABY: 'rose', CLOTHES: 'amber', CASH: 'violet' };
-const METHOD = { QR: 'مسح QR', SMS: 'رمز SMS', SIGNATURE: 'توقيع' } as const;
+const AID_TONE: Record<AidType, Tone> = { FOOD: 'pri', SHELTER: 'sky', WATER: 'teal', HYGIENE: 'violet', BABY: 'rose', CLOTHES: 'amber', CASH: 'violet' , OTHER: 'teal'};
+const METHOD: Record<string, string> = { QR: 'مسح QR', SMS: 'رمز SMS', SIGNATURE: 'توقيع', PAPER: 'كشف ورقي سابق' };
 
 export function HouseholdPage() {
   const { id } = useParams();
@@ -89,7 +90,7 @@ export function HouseholdPage() {
       <div className="grid g-21">
         <Card title="رب الأسرة وبيانات التواصل" Icon={Users} tone="sky">
           <div className="kv">
-            {[['رقم الهوية', <span className="mono">{h.nationalId}</span>], ['اعتماد الرقابة', h.verification === 'VERIFIED' ? <span style={{ color: 'var(--pri)' }}><BadgeCheck size={14} style={{ verticalAlign: -2 }} /> معتمدة{h.verifiedBy ? ` · ${h.verifiedBy}` : ''}</span> : h.verification === 'REJECTED' ? <span style={{ color: 'var(--rose)' }} title={h.verifyNote ?? ''}>مرفوضة{h.verifyNote ? `: ${h.verifyNote}` : ''}</span> : <span style={{ color: 'var(--amber)' }}>بانتظار الاعتماد</span>], ['الجوال الأساسي', <span className="mono">{h.phone}</span>], ['جوال بديل', <span className="mono">{h.altPhone ?? '—'}</span>], ['عدد الأفراد', living.length], ['السكن الأصلي', h.origin], ['الدخل', h.noIncome ? 'بلا مصدر دخل' : 'دخل غير منتظم'], ['المؤسسة', h.camp.org]].map(([k, val], i) => <div key={i}><span>{k as string}</span><b>{val}</b></div>)}
+            {[['رقم الهوية', <span className="mono">{h.nationalId}</span>], ['اعتماد الرقابة', h.verification === 'VERIFIED' ? <span style={{ color: 'var(--pri)' }}><BadgeCheck size={14} style={{ verticalAlign: -2 }} /> معتمدة{h.verifiedBy ? ` · ${h.verifiedBy}` : ''}</span> : h.verification === 'REJECTED' ? <span style={{ color: 'var(--rose)' }} title={h.verifyNote ?? ''}>مرفوضة{h.verifyNote ? `: ${h.verifyNote}` : ''}</span> : <span style={{ color: 'var(--amber)' }}>بانتظار الاعتماد</span>], ['الجوال الأساسي', <span className="mono">{h.phone}</span>], ['جوال بديل', <span className="mono">{h.altPhone ?? '—'}</span>], ['عدد الأفراد', living.length], ['السكن الأصلي', h.origin], ['الدخل', h.noIncome ? 'بلا مصدر دخل' : 'دخل غير منتظم']].map(([k, val], i) => <div key={i}><span>{k as string}</span><b>{val}</b></div>)}
           </div>
         </Card>
         <Card title="بطاقة الاستلام" Icon={QrCode}>
@@ -144,8 +145,6 @@ export function HouseholdPage() {
         </Card>
       </div>
 
-      <LifeTimeline id={h.id} />
-
       {polygamy && (
         <Card title="تعدد الزوجات" hint={polygamy.isWife ? 'هذه أسرة زوجة: هي رب الأسرة وأبناؤها معها' : 'هذه أسرة الزوج: له أكثر من زوجة، لكل واحدة أسرة مستقلة'} Icon={Users} tone="violet">
           <p style={{ margin: '0 0 10px' }}>الزوج: <b>{polygamy.husband.name || '—'}</b> · هوية <b className="mono">{polygamy.husband.nationalId}</b>{!polygamy.husband.isThis && !polygamy.others.some((o) => o.role === 'أسرة الزوج') && <span className="muted"> (لم تُسجَّل أسرته بعد)</span>}</p>
@@ -182,6 +181,10 @@ export function HouseholdPage() {
           ))}
         </div>
       </Card>
+
+      <LifeTimeline id={h.id} />
+
+      {can(user?.role, 'messages.send') && !h.deletedAt && <MessageCard id={h.id} phone={h.phone} name={h.headName} />}
     </>
   );
 }

@@ -103,5 +103,16 @@ export function Avatar({ name, color, small = true, photo, online }: { name: str
 
 export function Skeleton({ h = 120 }: { h?: number }) { return <div className="skeleton" style={{ height: h }} />; }
 export function ErrorBox({ error }: { error: unknown }) {
-  return <div className="card"><div className="empty">{error instanceof Error ? error.message : 'تعذّر تحميل البيانات.'}</div></div>;
+  const msg = error instanceof Error ? error.message : 'تعذّر تحميل البيانات.';
+  const denied = (error as { status?: number } | null)?.status === 403 || msg.includes('لا تملك صلاحية');
+  return (
+    <div className="card">
+      <div className="empty" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '36px 16px' }}>
+        <span style={{ fontSize: 34 }}>{denied ? '🔒' : '⚠️'}</span>
+        <b style={{ fontSize: 16 }}>{denied ? 'هذه الصفحة ليست من صلاحياتك' : 'تعذّر تحميل البيانات'}</b>
+        <span className="muted">{denied ? 'دورك لا يتيح فتحها. إن كنت تحتاجها اطلب من أدمن المنصة.' : msg}</span>
+        <a className="btn" href="/" style={{ marginTop: 4 }}>العودة للرئيسية</a>
+      </div>
+    </div>
+  );
 }

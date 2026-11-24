@@ -1,6 +1,6 @@
 /* إيواء service worker: makes the site installable, keeps it opening when the network drops, and shows
    push notifications (new families, imports, chat messages) even when the site is closed. */
-const CACHE = 'iwaa-v2';
+const CACHE = 'iwaa-v3';
 const SHELL = ['/', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/badge-96.png', '/manifest.webmanifest'];
 
 self.addEventListener('install', (e) => {

@@ -5,6 +5,9 @@ import { campMonitors, sectionAt } from './geo.ts';
 import { campStaff, notify } from './notify.ts';
 import type { SessionUser } from '../lib/auth.ts';
 import { scopedCampIds } from '../lib/auth.ts';
+import { describeChanges } from './changes.ts';
+import { checkNewFamily } from './alerts.ts';
+import { applyPendingDeliveries } from './history.ts';
 import { HttpError } from '../lib/errors.ts';
 import { rescore } from './delivery.ts';
 
@@ -95,6 +98,7 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
   const pos = input.latitude && input.longitude ? { latitude: input.latitude, longitude: input.longitude } : existing && !moved ? { latitude: existing.latitude, longitude: existing.longitude } : placeInCamp(camp);
   // A full birth date fixes the year; then widowhood and orphanhood follow from who has died.
   const previous = existing ? await prisma.person.findMany({ where: { householdId: existing.id }, select: { nationalId: true, name: true, joinedOn: true } }) : [];
+  const beforeMembers = existing ? await prisma.person.findMany({ where: { householdId: existing.id }, orderBy: { id: 'asc' } }) : [];
   const members = deriveFamily(input.members.map(({ id: _id, ...m }) => ({ ...m, birthYear: m.birthDate ? m.birthDate.getFullYear() : m.birthYear })))
     .map((m) => ({ ...m, joinedOn: previous.find((p) => (m.nationalId && p.nationalId === m.nationalId) || p.name === m.name)?.joinedOn ?? new Date() }));
   const missing = missingFields({ phone: input.phone, members: members.map((m) => (m.relation === 'رب الأسرة' && !m.nationalId ? { ...m, nationalId: input.headNationalId } : m)) });
@@ -122,7 +126,10 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
   });
   await rescore(saved.id);
   await linkPolygamy(saved.id, existing?.husbandHouseholdId ?? null);
-  await prisma.auditLog.create({ data: { userId: user.id, action: existing ? 'household.update' : `household.create.${source}`, entity: 'household', entityId: saved.id, data: { code: saved.code, members: members.length } } });
+  // Aid this family (or one of its members) received before the platform, kept by ID number, now attaches to its file.
+  await applyPendingDeliveries(saved.id);
+  if (!existing && source === 'form') void checkNewFamily(saved.id).then(async (found) => { if (found.length) void notify(await campMonitors(saved.campId), { campId: saved.campId, kind: 'household', title: `تنبيه: أسرة ${saved.headName} قد تكون مكررة`, body: found.join(' · '), link: '/alerts' }); });
+  await prisma.auditLog.create({ data: { userId: user.id, action: existing ? 'household.update' : `household.create.${source}`, entity: 'household', entityId: saved.id, data: { code: saved.code, members: members.length, ...(existing ? { changes: describeChanges({ family: existing, members: beforeMembers.map((m) => ({ ...m, nationalId: m.relation === 'رب الأسرة' ? existing.headNationalId : m.nationalId })) }, { family: { headName: data.headName, phone: data.phone, altPhone: data.altPhone, origin: data.origin, campId: data.campId, femaleHeaded: data.femaleHeaded, noIncome: data.noIncome, residesInCamp: data.residesInCamp, outsideRole: data.outsideRole, husbandName: data.husbandName, husbandNationalId: data.husbandNationalId }, members: members.map((m) => ({ ...m, nationalId: m.relation === 'رب الأسرة' ? input.headNationalId : m.nationalId, birthDate: m.birthDate ?? null }) as never) }) } : {}) } } });
   void learnFromHousehold(saved.id);
   // File the tent under the section drawn around it.
   const sectionId = await sectionAt(input.campId, saved.latitude, saved.longitude);

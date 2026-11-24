@@ -110,7 +110,6 @@ async function main() {
   await prisma.user.createMany({
     data: [
       { name: 'أدمن المنصة', email: 'admin@iwaa.test', passwordHash: pw, role: 'PLATFORM_ADMIN' },
-      { name: 'م. ياسر الأغا', email: 'org@iwaa.test', passwordHash: pw, role: 'ORG_ADMIN', orgId: orgs[0]!.id },
       // One data-entry account per camp: data@iwaa.test is مخيم السلام, data2…data12 the others.
       ...camps.map((c, i) => ({ name: `مدخل بيانات ${c.name}`.replace('مدخل بيانات مخيم السلام', 'أ. ريم أبو شمالة'), email: i ? `data${i + 1}@iwaa.test` : 'data@iwaa.test', passwordHash: pw, role: 'DATA_ADMIN' as const, orgId: c.orgId, campId: c.id })),
       { name: 'أ. خالد الشوا', email: 'camp@iwaa.test', passwordHash: pw, role: 'CAMP_MANAGER', orgId: orgs[0]!.id, campId: camps[0]!.id },

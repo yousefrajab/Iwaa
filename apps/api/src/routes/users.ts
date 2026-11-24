@@ -12,11 +12,12 @@ import { HttpError, notFound } from '../lib/errors.ts';
 export const usersRouter = Router();
 usersRouter.use(allow('users.manage'));
 
-const ORG_ROLES: Role[] = ['ORG_ADMIN', 'SUPERVISOR', 'DATA_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'];
+const ORG_ROLES: Role[] = ['SUPERVISOR', 'DATA_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'];
 const scope = (u: SessionUser) => (u.role === 'PLATFORM_ADMIN' ? {} : { orgId: u.orgId ?? -1 });
 
 /** Checks role, organization and camp fit together, and that the acting user may grant them. */
 async function shape(actor: SessionUser, input: z.infer<typeof userSchema>): Promise<{ orgId: number | null; campId: number | null; campIds?: number[] }> {
+  if (input.role === 'ORG_ADMIN') throw new HttpError(422, 'هذا الدور ملغى. اختر «مشرف مخيمات» للمسؤول عن عدة مخيمات.');
   if (actor.role !== 'PLATFORM_ADMIN' && !ORG_ROLES.includes(input.role)) throw new HttpError(403, 'لا يمكنك منح هذا الدور.');
   if (input.role === 'PLATFORM_ADMIN') return { orgId: null, campId: null };
   // A supervisor heads several camps (and their managers): the admin picks which.
@@ -51,9 +52,7 @@ usersRouter.get('/', async (req, res) => {
     prisma.camp.findMany({ where: req.user!.role === 'PLATFORM_ADMIN' ? {} : { orgId: req.user!.orgId ?? -1 }, select: { id: true, name: true, orgId: true } }),
   ]);
   const last = await prisma.auditLog.groupBy({ by: ['userId'], where: { action: 'login', userId: { in: users.map((u) => u.id) } }, _max: { createdAt: true } });
-  const pending = req.user!.role === 'PLATFORM_ADMIN' ? await prisma.user.findMany({ where: { approval: 'PENDING' }, orderBy: { createdAt: 'asc' } }) : [];
   res.json({
-    pending: pending.map((u) => ({ id: u.id, name: u.name, email: u.email, phone: u.phone, requestedRole: u.requestedRole, note: u.requestNote, at: u.createdAt })),
     users: users.map((u) => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: u.active, org: u.org && { id: u.org.id, name: u.org.name, color: u.org.color }, camp: u.camp && { id: u.camp.id, name: u.camp.name }, camps: u.supervised.map((x) => x.camp), lastLogin: last.find((l) => l.userId === u.id)?._max.createdAt ?? null, createdAt: u.createdAt })),
     orgs, camps, grantable: req.user!.role === 'PLATFORM_ADMIN' ? ['PLATFORM_ADMIN', 'MONITOR', 'CAMP_MONITOR', ...ORG_ROLES] : ORG_ROLES,
   });
@@ -84,26 +83,6 @@ usersRouter.patch('/:id', async (req, res) => {
     data: { name: merged.name, email: merged.email, role: merged.role, ...place, ...(input.active !== undefined ? { active: input.active } : {}), ...(input.password ? { passwordHash: await hashPassword(input.password) } : {}) },
   });
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: input.password ? 'user.password' : 'user.update', entity: 'user', entityId: target.id } });
-  res.json({ ok: true });
-});
-
-/** Someone who asked for an account (their account stays disabled until the platform admin decides). */
-usersRouter.post('/signups/:id/approve', allow('signups.approve'), async (req, res) => {
-  const t = await prisma.user.findFirst({ where: { id: Number(req.params.id), approval: 'PENDING' } });
-  if (!t) throw notFound('الطلب غير موجود أو تم البت فيه.');
-  const input = userSchema.pick({ role: true, orgId: true, campId: true, campIds: true }).parse(req.body);
-  if (input.role === 'PLATFORM_ADMIN') throw new HttpError(403, 'لا يُمنح دور أدمن المنصة عبر طلب تسجيل.');
-  const { campIds, ...place } = await shape(req.user!, { name: t.name, email: t.email, ...input });
-  await prisma.user.update({ where: { id: t.id }, data: { role: input.role, ...place, active: true, approval: 'APPROVED', ...(campIds ? { supervised: { create: campIds.map((campId) => ({ campId })) } } : {}) } });
-  await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'user.approve', entity: 'user', entityId: t.id, data: { role: input.role } } });
-  res.json({ ok: true });
-});
-
-usersRouter.post('/signups/:id/reject', allow('signups.approve'), async (req, res) => {
-  const t = await prisma.user.findFirst({ where: { id: Number(req.params.id), approval: 'PENDING' } });
-  if (!t) throw notFound('الطلب غير موجود أو تم البت فيه.');
-  await prisma.user.update({ where: { id: t.id }, data: { approval: 'REJECTED', active: false } });
-  await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'user.reject', entity: 'user', entityId: t.id } });
   res.json({ ok: true });
 });
 

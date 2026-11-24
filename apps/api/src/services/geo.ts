@@ -37,7 +37,7 @@ export async function campMonitors(campId: number, opts: { higherOnly?: boolean 
   const camp = await prisma.camp.findUnique({ where: { id: campId }, select: { orgId: true } });
   if (!camp) return [];
   return (await prisma.user.findMany({
-    where: { active: true, OR: [{ role: 'MONITOR', OR: [{ orgId: null }, { orgId: camp.orgId }] }, ...(opts.higherOnly ? [] : [{ role: 'CAMP_MONITOR' as const, campId }])] },
+    where: { active: true, OR: [{ role: 'MONITOR' }, ...(opts.higherOnly ? [] : [{ role: 'CAMP_MONITOR' as const, campId }])] },
     select: { id: true },
   })).map((u) => u.id);
 }

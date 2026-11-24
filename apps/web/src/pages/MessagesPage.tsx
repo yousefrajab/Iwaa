@@ -15,7 +15,7 @@ type Person = { id: number; name: string; role: Role; roleLabel: string; place: 
 const call = (method: string, path: string, body?: unknown) => fetch(`/api/v1${path}`, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error ?? 'تعذّر التنفيذ'); return d; });
 
 const KIND_ICON: Record<string, typeof Shield> = { platform: Shield, org: Building2, camp: Tent, oversight: ShieldAlert, direct: Users };
-const KIND_LABEL: Record<string, string> = { platform: 'قناة الإدارة', org: 'قناة المؤسسة', camp: 'قناة المخيم', oversight: 'قناة الرقابة', direct: 'محادثة مباشرة' };
+const KIND_LABEL: Record<string, string> = { platform: 'قناة الإدارة', camp: 'قناة المخيم', oversight: 'قناة الرقابة', direct: 'محادثة مباشرة' };
 
 const dayLabel = (d: string) => {
   const t = new Date(d), now = new Date();
@@ -73,7 +73,7 @@ export function MessagesPage() {
           <div className="chat-empty">
             <div className="chat-empty-ico"><Hash size={34} /></div>
             <h2>تواصل مع فرق إيواء لحظة بلحظة</h2>
-            <p>قنوات جاهزة لكل مخيم ولكل مؤسسة وللإدارة، ومحادثات مباشرة مع أي زميل. الرسائل تصل فورًا دون تحديث الصفحة، وتصلك على جهازك حتى لو كان الموقع مغلقًا.</p>
+            <p>قنوات جاهزة لكل مخيم وللإدارة، ومحادثات مباشرة مع أي زميل. الرسائل تصل فورًا دون تحديث الصفحة، وتصلك على جهازك حتى لو كان الموقع مغلقًا.</p>
             <button className="btn pri" onClick={() => setPicker(true)}><MessageCirclePlus size={16} /> محادثة جديدة</button>
           </div>
         )}

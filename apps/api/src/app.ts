@@ -11,6 +11,14 @@ import { authRouter } from './routes/auth.ts';
 import { familyRouter } from './routes/family.ts';
 import { receivedRouter } from './routes/received.ts';
 import { photosRouter } from './routes/photos.ts';
+import { historyRouter } from './routes/history.ts';
+import { backupsRouter } from './routes/backups.ts';
+import { alertsRouter } from './routes/alerts.ts';
+import { aiRouter } from './routes/ai.ts';
+import { priorityRouter } from './routes/priority.ts';
+import { messagesRouter } from './routes/messages.ts';
+import { healthRouter } from './routes/health.ts';
+import { officialRouter } from './routes/official.ts';
 import { profileRouter } from './routes/profile.ts';
 import { boardRouter } from './routes/board.ts';
 import { aidRouter } from './routes/aid.ts';
@@ -41,7 +49,7 @@ export function createApp() {
   app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'same-site' } }));
   // Small bodies everywhere except file imports, which read their own (larger) body.
   const json = express.json({ limit: '200kb' });
-  app.use((req, res, next) => (req.path.startsWith('/api/v1/data/import/') ? next() : json(req, res, next)));
+  app.use((req, res, next) => (req.path.startsWith('/api/v1/data/import/') || req.path.startsWith('/api/v1/history/') ? next() : json(req, res, next)));
   app.use(cookieParser());
 
   const api = express.Router();
@@ -80,6 +88,14 @@ export function createApp() {
   api.use('/board', boardRouter);
   api.use('/received', receivedRouter);
   api.use('/photos', photosRouter);
+  api.use('/history', historyRouter);
+  api.use('/backups', backupsRouter);
+  api.use('/alerts', alertsRouter);
+  api.use('/ai', aiRouter);
+  api.use('/priority', priorityRouter);
+  api.use('/messages', messagesRouter);
+  api.use('/camp-health', healthRouter);
+  api.use('/official', officialRouter);
   api.use('/profile', profileRouter);
 
   app.use('/api/v1', attachUser, api);

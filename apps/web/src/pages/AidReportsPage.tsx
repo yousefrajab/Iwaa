@@ -62,7 +62,7 @@ export function AidReportsPage() {
                 {r.rows.map((p) => (
                   <Fragment key={p.id}>
                     <tr className="click" onClick={() => setOpen(open === p.id ? null : p.id)}>
-                      <td><Link to={`/projects/${p.id}`} onClick={(e) => e.stopPropagation()}><b>{p.name}</b></Link>{p.initiative && <span className="init-tag">مبادرة</span>}<small className="sub">{p.org} · {p.aid} · {dateAr(p.startsAt)} ← {dateAr(p.endsAt)}</small></td>
+                      <td><Link to={`/projects/${p.id}`} onClick={(e) => e.stopPropagation()}><b>{p.name}</b></Link>{p.initiative && <span className="init-tag">مبادرة</span>}<small className="sub">{p.aid} · {dateAr(p.startsAt)} ← {dateAr(p.endsAt)}</small></td>
                       <td>{p.donor}</td><td><Pill tone="sky">{STAGE_LABEL[p.stage]}</Pill></td>
                       <td className="num">{N(p.quota)}</td><td className="num">{N(p.accepted)}</td><td className="num"><b>{N(p.delivered)}</b></td><td className="num">{N(p.remaining)}</td><td><Bar v={p.pct} /></td>
                       <td className="no-print"><ChevronDown size={15} style={{ transform: open === p.id ? 'rotate(180deg)' : undefined }} /></td>

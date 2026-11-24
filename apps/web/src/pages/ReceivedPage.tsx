@@ -10,7 +10,7 @@ import { download } from '../lib/download';
 type Row = { id: number; at: string; method: string; camp: string; project: string; projectId: number; aid: string; unit: string; agent: string | null; family: { id: number; code: string; headName: string; nationalId: string; size: number; section: string | null; deleted: boolean } | null };
 type Reg = { total: number; families: number; pages: number; page: number; byProject: { id: number; name: string; count: number }[]; projects: { id: number; name: string }[]; camps: { id: number; name: string }[]; rows: Row[] };
 type Ben = { noList?: boolean; project: { id: number; name: string; unit: string; aid: string; stage: string }; delivered: number; pending: number; total: number; pages: number; page: number; rows: { id: number; rank: number; camp: string; status: string; slotAt: string | null; receivedAt: string | null; family: { id: number; code: string; headName: string; nationalId: string; size: number; phone: string } }[] };
-const METHOD: Record<string, string> = { QR: 'مسح QR', SMS: 'رمز SMS', MANUAL: 'يدوي', SIGNATURE: 'توقيع', ID: 'هوية' };
+const METHOD: Record<string, string> = { QR: 'مسح QR', SMS: 'رمز SMS', MANUAL: 'يدوي', SIGNATURE: 'توقيع', PAPER: 'كشف ورقي سابق', ID: 'هوية' };
 
 /** The register of who received what, and each project's beneficiary list (received / not yet). For oversight, managers and admins within their own scope. */
 export function ReceivedPage() {

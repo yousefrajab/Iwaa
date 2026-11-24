@@ -30,7 +30,7 @@ const rulesText = (c: Criteria) => {
 };
 
 /** The publisher side: the platform, or an organization for its own projects. */
-const publisherOf = (u: SessionUser, p: { orgId: number; createdById: number | null }) => u.role === 'PLATFORM_ADMIN' || (u.role === 'ORG_ADMIN' && u.orgId === p.orgId) || p.createdById === u.id;
+const publisherOf = (u: SessionUser, p: { orgId: number; createdById: number | null }) => u.role === 'PLATFORM_ADMIN' || p.createdById === u.id;
 async function project(id: number) {
   const p = await prisma.project.findUnique({ where: { id }, include: { org: true, donor: true, quotas: { include: { camp: { select: { name: true, orgId: true } } } } } });
   if (!p || !p.announced || p.initiative) throw notFound('هذا الإعلان غير موجود.');
@@ -38,7 +38,7 @@ async function project(id: number) {
 }
 /** Everyone on a camp's side who must act: its manager(s) and its oversight member. */
 const campTeam = async (campId: number) => [...(await prisma.user.findMany({ where: { active: true, OR: [{ campId, role: { in: ['CAMP_MANAGER', 'DATA_ADMIN'] } }, { role: 'SUPERVISOR', supervised: { some: { campId } } }] }, select: { id: true } })).map((u) => u.id), ...(await campMonitors(campId))];
-const publishers = async (p: { orgId: number; createdById: number | null }) => (await prisma.user.findMany({ where: { active: true, OR: [{ role: 'PLATFORM_ADMIN' }, { role: 'ORG_ADMIN', orgId: p.orgId }, ...(p.createdById ? [{ id: p.createdById }] : [])] }, select: { id: true } })).map((u) => u.id);
+const publishers = async (p: { orgId: number; createdById: number | null }) => (await prisma.user.findMany({ where: { active: true, OR: [{ role: 'PLATFORM_ADMIN' }, ...(p.createdById ? [{ id: p.createdById }] : [])] }, select: { id: true } })).map((u) => u.id);
 
 /** How many families in each camp would qualify, and a fair split of the quantity between camps. */
 announceRouter.post('/announce/preview', allow('projects.create'), async (req, res) => {
@@ -67,7 +67,7 @@ announceRouter.post('/announce', allow('projects.create'), async (req, res) => {
   if (sum > b.quantity) throw new HttpError(422, `مجموع حصص المخيمات (${sum.toLocaleString('en-US')}) أكبر من الكمية الواصلة (${b.quantity.toLocaleString('en-US')}).`);
   if (day(b.endsAt) < day(b.startsAt)) throw new HttpError(422, 'نهاية التوزيع قبل بدايته.');
   if (day(b.deadline) > day(b.endsAt)) throw new HttpError(422, 'موعد رفع الأسماء بعد نهاية التوزيع.');
-  const orgId = u.role === 'ORG_ADMIN' ? u.orgId! : b.orgId ?? (await prisma.camp.findUnique({ where: { id: alloc[0]!.campId }, select: { orgId: true } }))!.orgId;
+  const orgId = b.orgId ?? (await prisma.camp.findUnique({ where: { id: alloc[0]!.campId }, select: { orgId: true } }))!.orgId;
   const donor = (await prisma.donor.findFirst({ where: { name: b.donorName } })) ?? (await prisma.donor.create({ data: { name: b.donorName, kind: 'جهة مانحة', color: COLORS[Math.floor(Math.random() * COLORS.length)]!, funding: 0 } }));
   const p = await prisma.project.create({
     data: {

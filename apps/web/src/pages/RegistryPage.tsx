@@ -73,7 +73,7 @@ export function RegistryPage() {
         <div style={{ minWidth: 0 }}>
           <span className="tag">سجل المخيم · مدخل البيانات</span>
           <h1 className="font-display">{campName}</h1>
-          <p>{s?.camp ? `${s.camp.org} · ${s.camp.region}` : 'اختر مخيمًا لتعمل على سجله'}</p>
+          <p>{s?.camp ? s.camp.region : 'اختر مخيمًا لتعمل على سجله'}</p>
         </div>
         <div className="reg-actions">
           {s && s.camps.length > 1 && (

@@ -59,11 +59,10 @@ export function requireUser(req: Request, _res: Response, next: NextFunction) {
  */
 export function campScope(u: SessionUser): Prisma.CampWhereInput {
   if (u.role === 'PLATFORM_ADMIN') return {};
-  if (u.role === 'ORG_ADMIN') return { orgId: u.orgId ?? -1 };
   // A supervisor (head over several camp managers) sees exactly the camps assigned to them.
   if (u.role === 'SUPERVISOR') return { id: { in: u.campIds.length ? u.campIds : [-1] } };
   // Higher oversight watches every camp (or one organization's, when tied to one); a camp oversight member, one camp.
-  if (u.role === 'MONITOR') return u.orgId ? { orgId: u.orgId } : {};
+  if (u.role === 'MONITOR') return {};
   // Data entry, camp managers and field agents each work in one camp.
   return { id: u.campId ?? -1 };
 }
@@ -79,9 +78,8 @@ export async function scopedCampIds(u: SessionUser) {
 export function sees(u: { role: Role; orgId: number | null; campId: number | null; supervised?: { campId: number }[] }, camp: { id: number; orgId: number }) {
   switch (u.role) {
     case 'PLATFORM_ADMIN': return true;
-    case 'ORG_ADMIN': return u.orgId === camp.orgId;
     case 'SUPERVISOR': return !!u.supervised?.some((x) => x.campId === camp.id);
-    case 'MONITOR': return !u.orgId || u.orgId === camp.orgId;
+    case 'MONITOR': return true;
     default: return u.campId === camp.id;
   }
 }

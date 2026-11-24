@@ -83,11 +83,11 @@ export async function nominate(project: Project, campId: number, userId: number)
 }
 
 /** The appointment message a family receives, ready for WhatsApp or SMS. */
-export function noticeText(o: { head: string; project: string; unit: string; camp: string; org: string; code: string; slotAt: Date | null; aid: keyof typeof AID_LABEL }) {
+export function noticeText(o: { head: string; project: string; unit: string; camp: string; code: string; slotAt: Date | null; aid: keyof typeof AID_LABEL }) {
   const when = o.slotAt
     ? `يوم ${o.slotAt.toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })} الساعة ${o.slotAt.toLocaleTimeString('ar-EG-u-nu-latn', { hour: 'numeric', minute: '2-digit' })}`
     : 'وسنبلغكم بالموعد قريبًا';
-  return `السلام عليكم، أسرة ${o.head}. تم اعتمادكم لاستلام ${o.unit} (${AID_LABEL[o.aid]}) ضمن «${o.project}» ${when} في ${o.camp}. يرجى إحضار بطاقة الأسرة (الرمز ${o.code}) أو هوية رب الأسرة. — ${o.org}`;
+  return `السلام عليكم، أسرة ${o.head}. تم اعتمادكم لاستلام ${o.unit} (${AID_LABEL[o.aid]}) ضمن «${o.project}» ${when} في ${o.camp}. يرجى إحضار بطاقة الأسرة (الرمز ${o.code}) أو هوية رب الأسرة. — إدارة ${o.camp}`;
 }
 
 /** Palestinian mobile 059xxxxxxx → 97059xxxxxxx for WhatsApp links. */

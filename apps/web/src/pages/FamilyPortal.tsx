@@ -174,20 +174,20 @@ function Chat({ tickets, refresh }: { tickets: Ticket[]; refresh: () => void }) 
   const ordered = [...tickets].reverse();
   useEffect(() => { const el = end.current?.parentElement; if (el) el.scrollTop = el.scrollHeight; }, [tickets.length, tickets.filter((t) => t.reply).length]);
   return (
-    <div className="chat">
-      <div className="chat-list">
-        {!ordered.length && <p className="muted chat-empty">اكتب رسالتك وسيردّ عليك عضو الرقابة هنا.</p>}
+    <div className="fchat">
+      <div className="fchat-list">
+        {!ordered.length && <p className="muted fchat-empty">اكتب رسالتك وسيردّ عليك عضو الرقابة هنا.</p>}
         {ordered.map((t) => (
           <div key={t.id} style={{ display: 'contents' }}>
             <div className="bub me"><p>{t.body}</p><small>{dateAr(t.at)}</small></div>
-            {t.reply ? <div className="bub them"><p>{t.reply}</p><small>عضو الرقابة{t.repliedAt ? ` · ${dateAr(t.repliedAt)}` : ''}</small></div> : <div className="chat-wait">بانتظار الرد…</div>}
+            {t.reply ? <div className="bub them"><p>{t.reply}</p><small>عضو الرقابة{t.repliedAt ? ` · ${dateAr(t.repliedAt)}` : ''}</small></div> : <div className="fchat-wait">بانتظار الرد…</div>}
           </div>
         ))}
         <div ref={end} />
       </div>
-      <form className="chat-box" onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 5) send.mutate(); }}>
+      <form className="fchat-box" onSubmit={(e) => { e.preventDefault(); if (text.trim().length >= 5) send.mutate(); }}>
         <textarea rows={1} placeholder="اكتب رسالتك…" value={text} onChange={(e) => setText(e.target.value)} maxLength={1500} onInput={(e) => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, 120)}px`; }} />
-        <button className="chat-send" disabled={send.isPending || text.trim().length < 5} aria-label="إرسال"><Send size={18} /></button>
+        <button className="fchat-send" disabled={send.isPending || text.trim().length < 5} aria-label="إرسال"><Send size={18} /></button>
       </form>
       {send.isError && <div role="alert" className="err-line">{(send.error as ApiError).message}</div>}
     </div>

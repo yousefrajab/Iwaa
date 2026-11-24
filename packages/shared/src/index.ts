@@ -5,7 +5,7 @@ export const ROLES = ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'C
 export type Role = (typeof ROLES)[number];
 export const ROLE_LABEL: Record<Role, string> = {
   PLATFORM_ADMIN: 'أدمن المنصة',
-  ORG_ADMIN: 'مدير مؤسسة',
+  ORG_ADMIN: 'دور ملغى',
   SUPERVISOR: 'مشرف مخيمات',
   MONITOR: 'الرقابة العليا',
   CAMP_MONITOR: 'عضو رقابة',
@@ -14,8 +14,8 @@ export const ROLE_LABEL: Record<Role, string> = {
   FIELD_AGENT: 'مندوب ميداني',
 };
 export const ROLE_HINT: Record<Role, string> = {
-  PLATFORM_ADMIN: 'كل المؤسسات والمواقع والمستخدمين',
-  ORG_ADMIN: 'مواقع مؤسسته ومستخدموها ومشاريعها',
+  PLATFORM_ADMIN: 'كل المواقع والمستخدمين والمشاريع',
+  ORG_ADMIN: 'دور ملغى (لا يُمنح)',
   SUPERVISOR: 'رئيس مدراء المخيمات: مسؤول عن عدة مخيمات يحددها الأدمن؛ ينشر المساعدات عليها، يعتمد كشوفها ويتابع مدراءها وماليتها ومساعداتها',
   MONITOR: 'الرقابة على كل المخيمات: تعتمد الأسر، وتدقّق الصادر والوارد والمساعدات، وتتلقى الشكاوى وتقارير أعضاء الرقابة',
   CAMP_MONITOR: 'رقيب مخيم واحد: يعتمد أسره الجديدة، ويدقّق صادره ووارده ومساعداته، ويتابع شكاواه ويكتب التقارير للرقابة العليا',
@@ -40,21 +40,19 @@ export const PERMISSIONS = {
   'tents.scan': ['MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'FIELD_AGENT'],
   /** Fixing a tent's place from the phone's position, standing at the tent. */
   'tents.place': ['DATA_ADMIN', 'FIELD_AGENT'],
-  'data.export': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
-  'reports.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
-  'users.manage': ['PLATFORM_ADMIN', 'ORG_ADMIN'],
+  'data.export': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'reports.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'users.manage': ['PLATFORM_ADMIN'],
   // Camps: boundaries, sections and the people running them
-  'camps.geo': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'CAMP_MANAGER'],
+  'camps.geo': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
   'staff.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
   'staff.manage': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
   // Aid
-  'deliveries.record': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'],
-  'aid.manage': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER'],
+  'deliveries.record': ['PLATFORM_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'],
+  'aid.manage': ['PLATFORM_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER'],
   /** Announcing a new aid (a project): what arrived, for which camps and by what criteria. Camps are told and prepare names. */
   /** A camp manager's own (non-central) aid initiative for his camp: oversight sees it. */
   'initiative.create': ['CAMP_MANAGER'],
-  /** Approving or rejecting people who asked for an account. */
-  'signups.approve': ['PLATFORM_ADMIN'],
   /** Family portal: linking a family's Telegram in person, and locking its sign-in. */
   'portal.manage': ['PLATFORM_ADMIN', 'CAMP_MANAGER', 'CAMP_MONITOR', 'DATA_ADMIN', 'FIELD_AGENT'],
   /** The camp's notice board for families: manager, oversight member and data entry write; the first two can remove any post. */
@@ -65,10 +63,26 @@ export const PERMISSIONS = {
   'requests.handle': ['PLATFORM_ADMIN', 'CAMP_MONITOR', 'CAMP_MANAGER', 'DATA_ADMIN'],
   /** Photos of family members, taken at the camp to recognise the person at hand-over. */
   'photos.write': ['PLATFORM_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'],
+  /** Uploading who received aid before the platform existed (paper lists), matched by ID number. */
+  'history.import': ['PLATFORM_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER', 'DATA_ADMIN'],
+  /** Messaging a family (SMS / WhatsApp / Telegram) and seeing what was sent. */
+  'messages.send': ['PLATFORM_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER', 'DATA_ADMIN', 'CAMP_MONITOR'],
+  /** Issuing official, numbered reports for donors and partners. */
+  'reports.issue': ['PLATFORM_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER', 'MONITOR', 'CAMP_MONITOR'],
+  /** Camp health indicators (green / amber / red). */
+  'health.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  /** Duplicate / fraud alerts: seeing them and recording what was found. */
+  'alerts.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR'],
+  /** The AI assistant (questions about the data in Arabic) and drafting report notes. */
+  'ai.use': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  /** The ranked list of families that need help first. */
+  'priority.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER', 'DATA_ADMIN'],
+  /** Backups of the whole database and photos: run, list and download. */
+  'backups.manage': ['PLATFORM_ADMIN'],
   /** Answering families' messages. */
   'tickets.handle': ['PLATFORM_ADMIN', 'CAMP_MONITOR', 'CAMP_MANAGER'],
-  'projects.create': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR'],
-  'intake.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
+  'projects.create': ['PLATFORM_ADMIN', 'SUPERVISOR'],
+  'intake.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
   'intake.write': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
   // Money in and out of each camp: the platform, oversight and the camp manager only.
   'finance.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
@@ -81,7 +95,7 @@ export const PERMISSIONS = {
   /** Reports to higher oversight: written by camp oversight members and camp managers, reviewed by higher oversight. */
   'reports.write': ['MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
   'reports.review': ['PLATFORM_ADMIN', 'MONITOR'],
-  'civil.view': ['PLATFORM_ADMIN', 'ORG_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
+  'civil.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'DATA_ADMIN', 'CAMP_MANAGER'],
   'civil.manage': ['PLATFORM_ADMIN'],
 } as const satisfies Record<string, readonly Role[]>;
 export type Permission = keyof typeof PERMISSIONS;
@@ -97,11 +111,13 @@ export const STAGE_LABEL: Record<ProjectStage, string> = {
   DRAFT: 'مسودة', APPROVAL: 'اعتماد', ASSIGNED: 'إسناد للمخيمات', NOMINATION: 'ترشيح', REVIEW: 'مراجعة', DELIVERY: 'تسليم', CLOSED: 'مغلق',
 };
 
-export const AID_TYPES = ['FOOD', 'SHELTER', 'WATER', 'HYGIENE', 'BABY', 'CLOTHES', 'CASH'] as const;
+export const AID_TYPES = ['FOOD', 'SHELTER', 'WATER', 'HYGIENE', 'BABY', 'CLOTHES', 'CASH', 'OTHER'] as const;
 export type AidType = (typeof AID_TYPES)[number];
 export const AID_LABEL: Record<AidType, string> = {
-  FOOD: 'مواد غذائية', SHELTER: 'مواد إيواء', WATER: 'مياه', HYGIENE: 'نظافة', BABY: 'تغذية أطفال', CLOTHES: 'ملابس', CASH: 'دعم نقدي',
+  FOOD: 'مواد غذائية', SHELTER: 'مواد إيواء', WATER: 'مياه', HYGIENE: 'نظافة', BABY: 'تغذية أطفال', CLOTHES: 'ملابس', CASH: 'دعم نقدي', OTHER: 'أخرى',
 };
+/** A project's aid type as written for people: «أخرى» shows the name the user typed. */
+export const aidName = (t: AidType, custom?: string | null) => (t === 'OTHER' && custom ? custom : AID_LABEL[t]);
 
 /** Sphere humanitarian minimum standards used on every camp page. */
 export const SPHERE = { sqmPerPerson: 3.5, personsPerTap: 250, personsPerLatrine: 20 } as const;
@@ -611,17 +627,6 @@ export const announceSchema = z.object({
   criteria: criteriaSchema,
   allocations: z.array(z.object({ campId: z.coerce.number().int(), quota: z.coerce.number().int().min(0).max(1_000_000) })).min(1, 'اختر مخيمًا واحدًا على الأقل'),
   publish: z.boolean().default(true),
-});
-
-/** Roles a visitor may ask for (the admin decides the final role and place). */
-export const REQUESTABLE_ROLES = ['CAMP_MANAGER', 'DATA_ADMIN', 'FIELD_AGENT', 'CAMP_MONITOR', 'SUPERVISOR'] as const;
-export const signupSchema = z.object({
-  name: z.string().trim().min(3, 'اكتب اسمك الكامل').max(80),
-  email: z.string().trim().toLowerCase().email('أدخل بريدًا صحيحًا'),
-  phone: z.string().trim().regex(/^[0-9+\-\s]{7,20}$/, 'رقم جوال غير صحيح'),
-  password: z.string().min(8, 'كلمة المرور 8 أحرف على الأقل').max(100),
-  requestedRole: z.enum(REQUESTABLE_ROLES),
-  note: z.string().trim().min(3, 'اكتب المخيم أو الجهة التي تعمل بها').max(300),
 });
 
 /** A camp's own aid initiative (a group or person who brought aid to this camp only). */

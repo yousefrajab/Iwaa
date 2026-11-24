@@ -1,6 +1,6 @@
 import { AID_LABEL, type AidType, type ProjectStage } from '@iwaa/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Baby, Banknote, CircleCheck, Clock, CloudOff, CloudUpload, Droplets, PackageCheck, QrCode, Radio, RefreshCw, Repeat, Shirt, ShoppingBasket, Smartphone, Sparkles, Tent, TriangleAlert, X, type LucideIcon } from 'lucide-react';
+import { Baby, Banknote, Package, CircleCheck, Clock, CloudOff, CloudUpload, Droplets, PackageCheck, QrCode, Radio, RefreshCw, Repeat, Shirt, ShoppingBasket, Smartphone, Sparkles, Tent, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { BigRing, Ring } from '../components/charts';
@@ -15,7 +15,7 @@ type P = { id: number; name: string; stage: ProjectStage; aidType: AidType; unit
 type Check = { status: string; ok: boolean; message: string; family: { id: number; code: string; headName: string; size: number; camp: string; section: { name: string; color: string } | null; shelterUnit: string | null; faces?: { name: string; relation: string; photo: string | null }[] } | null; slotAt?: string | null; offline?: boolean };
 type Done = { offline: boolean; head: string; size?: number; code: string; tx?: number; id?: number };
 
-export const AID_ICON: Record<AidType, LucideIcon> = { FOOD: ShoppingBasket, SHELTER: Tent, WATER: Droplets, HYGIENE: Sparkles, BABY: Baby, CLOTHES: Shirt, CASH: Banknote };
+export const AID_ICON: Record<AidType, LucideIcon> = { FOOD: ShoppingBasket, SHELTER: Tent, WATER: Droplets, HYGIENE: Sparkles, BABY: Baby, CLOTHES: Shirt, CASH: Banknote , OTHER: Package};
 const KEY_PARCEL = 'iwaa-parcel', KEY_AUTO = 'iwaa-auto-confirm';
 const store = { get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
@@ -32,7 +32,8 @@ export function DistributePage() {
   const delivering = (q.data?.projects ?? []).filter((p) => p.stage === 'DELIVERY');
   const chosen = Number(params.get('project')) || Number(store.get(KEY_PARCEL)) || 0;
   const project = delivering.find((p) => p.id === chosen);
-  const choose = (id: number | null) => { if (id) store.set(KEY_PARCEL, String(id)); setParams(id ? { project: String(id) } : {}); };
+  // Choosing none must also clear the remembered parcel, or the page would pick it again straight away.
+  const choose = (id: number | null) => { store.set(KEY_PARCEL, id ? String(id) : '0'); setParams(id ? { project: String(id) } : {}); };
 
   return (
     <>
@@ -64,7 +65,7 @@ function ParcelPicker({ list, pick }: { list: P[]; pick: (id: number) => void })
               <div className="parcel-b">
                 <b>{p.unit} — {AID_LABEL[p.aidType]}</b>
                 <span>{p.name}</span>
-                <small><i style={{ background: p.org.color }} />{p.org.name} · حتى {dateAr(p.endsAt)}</small>
+                <small>حتى {dateAr(p.endsAt)}</small>
               </div>
               <div className="parcel-n"><Ring value={total ? Math.min(1, p.delivered / total) : 0} label={`${total ? Math.min(100, Math.round((p.delivered / total) * 100)) : 0}%`} ok size={64} /><small>متبقٍ <b>{N(left)}</b></small></div>
             </button>
@@ -90,6 +91,8 @@ function Handout({ project, change, live }: { project: P; change: () => void; li
   useEffect(() => { setPack(loadPack(project.id)); if (online) void refreshPack(project.id).then(setPack).catch(() => {}); }, [project.id, online]);
   const mine = live.filter((e) => e.projectName === project.name);
   const total = Math.max(project.accepted, project.quota), delivered = project.delivered + mine.length;
+  // Everyone entitled already has it: nothing left to scan.
+  const complete = total > 0 && delivered >= total;
 
   /** Who is it and may they receive? Online from the server, offline from the list saved on the phone. */
   const lookup = useMutation({
@@ -136,13 +139,20 @@ function Handout({ project, change, live }: { project: P; change: () => void; li
     <>
       <div className="now-giving">
         <span className={`parcel-ico ${project.aidType.toLowerCase()}`}><Icon size={26} /></span>
-        <div><small>تسلّم الآن</small><b>{project.unit} — {AID_LABEL[project.aidType]}</b><span>{project.name} · {project.org.name}</span></div>
+        <div><small>تسلّم الآن</small><b>{project.unit} — {AID_LABEL[project.aidType]}</b><span>{project.name}</span></div>
         <div className="ng-n"><b>{N(Math.max(0, total - delivered))}</b><small>متبقٍ من {N(total)}</small></div>
         <button className="btn" onClick={change}><Repeat size={15} /> تغيير الطرد</button>
       </div>
 
-      <div className="grid g-11">
-        <Card title="امسح البطاقة أو ملصق الخيمة" Icon={QrCode} tone="violet"
+      {complete && (
+        <div className="give-card ok" style={{ marginBottom: 14 }}>
+          <div className="gc-status big"><CircleCheck size={22} /><b>اكتمل توزيع هذا الطرد ✓</b></div>
+          <span>سُلّم {N(delivered)} من أصل {N(total)}، ولا أسر مستحقة متبقية.</span>
+          <div className="gc-actions"><button className="btn pri" onClick={change}><Repeat size={15} /> اختيار طرد آخر</button></div>
+        </div>
+      )}
+      <div className={complete ? undefined : 'grid g-11'}>
+        {!complete && <Card title="امسح البطاقة أو ملصق الخيمة" Icon={QrCode} tone="violet"
           right={<label className="check" title="تسليم فوري بعد المسح للأسر المستحقة"><input type="checkbox" checked={auto} onChange={(e) => { setAuto(e.target.checked); store.set(KEY_AUTO, e.target.checked ? '1' : '0'); }} /> تسليم فوري</label>}>
           <div className="scan-stack">
             <QrScanner onCode={onCode} paused={lookup.isPending || give.isPending || (!!check && !auto)} />
@@ -151,11 +161,11 @@ function Handout({ project, change, live }: { project: P; change: () => void; li
               <button className="btn" type="submit" disabled={lookup.isPending}>عرض</button>
             </form>
           </div>
-        </Card>
+        </Card>}
 
         <div className="give-col">
-          {lookup.isError && <div className="give-card bad"><TriangleAlert size={22} /><div><b>تعذّر التعرف على الرمز</b><span>{lookup.error.message}</span></div></div>}
-          {check && (
+          {!complete && lookup.isError && <div className="give-card bad"><TriangleAlert size={22} /><div><b>تعذّر التعرف على الرمز</b><span>{lookup.error.message}</span></div></div>}
+          {!complete && check && (
             <div className={cx('give-card', check.ok ? 'ok' : check.status === 'delivered' || check.status === 'queued' ? 'warn' : 'bad')}>
               <div className="gc-fam">
                 <Avatar name={check.family?.headName ?? '?'} photo={check.family?.faces?.[0]?.photo} small={false} />
@@ -176,14 +186,14 @@ function Handout({ project, change, live }: { project: P; change: () => void; li
               {give.isError && <div className="err-line">{give.error.message}</div>}
             </div>
           )}
-          {done && (
+          {!complete && done && (
             <div className={cx('give-card', done.offline ? 'queued' : 'ok')}>
               <div className="gc-status big">{done.offline ? <Smartphone size={22} /> : <CircleCheck size={22} />}<b>{done.offline ? 'سُجّل على الجهاز — يُرفع عند عودة الاتصال' : `تم تسليم ${project.unit} ✓`}</b></div>
               <span>{done.id ? <Link className="link" to={`/households/${done.id}`}>{done.head}</Link> : done.head}{done.size ? ` · ${done.size} أفراد` : ''}{done.tx ? <> · رقم العملية <span className="mono">TX-{done.tx}</span></> : ''}</span>
               <small className="muted">امسح الأسرة التالية.</small>
             </div>
           )}
-          {!check && !done && !lookup.isError && <div className="give-card idle"><QrCode size={30} /><b>بانتظار المسح</b><span>وجّه الكاميرا إلى بطاقة الأسرة أو ملصق خيمتها.</span></div>}
+          {!complete && !check && !done && !lookup.isError && <div className="give-card idle"><QrCode size={30} /><b>بانتظار المسح</b><span>وجّه الكاميرا إلى بطاقة الأسرة أو ملصق خيمتها.</span></div>}
           <Card title="تقدّم التسليم" Icon={Clock} tone="teal">
             <div style={{ display: 'flex', gap: 18, alignItems: 'center', flexWrap: 'wrap' }}>
               <BigRing done={delivered} total={total} />

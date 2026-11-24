@@ -39,7 +39,7 @@ export function SheetPage() {
             <img src="/icon-192.png" width={46} height={46} alt="" />
             <div>
               <h1>كشف توزيع — {s.project.name}</h1>
-              <p>{s.project.org} · {s.camp} · {s.project.aid} ({s.project.unit})</p>
+              <p>{s.camp} · {s.project.aid} ({s.project.unit})</p>
             </div>
             <div className="sheet-day"><b>{d}</b><small>{rows.length} أسرة</small></div>
           </header>

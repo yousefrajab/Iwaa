@@ -1,4 +1,5 @@
 import { COMPLAINT_CATEGORIES, COMPLAINT_LABEL, type ComplaintStatus } from '@iwaa/shared';
+import { Mic, joinText } from '../components/voice';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpCircle, CheckCircle2, MessageSquareWarning, Plus, Send, ShieldAlert, X, XCircle } from 'lucide-react';
 import { useState } from 'react';
@@ -72,7 +73,7 @@ function NewComplaint({ close, done }: { close: () => void; done: (id: number) =
           <label className="fld" style={{ gridColumn: '1 / -1' }}><span>العنوان *</span><input className="inp" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} required maxLength={160} /></label>
           <label className="fld"><span>التصنيف</span><select className="inp" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })}>{COMPLAINT_CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label>
           <label className="fld"><span>الأولوية</span><div className="seg"><button type="button" className={f.priority === 'NORMAL' ? 'on' : ''} onClick={() => setF({ ...f, priority: 'NORMAL' })}>عادية</button><button type="button" className={f.priority === 'URGENT' ? 'on' : ''} onClick={() => setF({ ...f, priority: 'URGENT' })}>عاجلة</button></div></label>
-          <label className="fld" style={{ gridColumn: '1 / -1' }}><span>التفاصيل *</span><textarea className="inp" rows={6} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required placeholder="ماذا حدث، ومتى، ومن المتأثر، وما المطلوب؟" /></label>
+          <label className="fld" style={{ gridColumn: '1 / -1' }}><span>التفاصيل * <Mic onText={(t) => setF((s) => ({ ...s, body: joinText(s.body, t) }))} /></span><textarea className="inp" rows={6} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} required placeholder="ماذا حدث، ومتى، ومن المتأثر، وما المطلوب؟" /></label>
         </div>
         {m.isError && <div className="err-line">{m.error.message}</div>}
         <div className="modal-f"><button type="button" className="btn" onClick={close}>إلغاء</button><button className="btn pri" disabled={m.isPending}><Send size={15} /> {m.isPending ? 'جارٍ الإرسال…' : 'إرسال للرقابة'}</button></div>
@@ -108,6 +109,7 @@ export function ComplaintPage() {
           </div>
           {!closed && (
             <form className="reply" onSubmit={(e) => { e.preventDefault(); if (reply.trim()) send.mutate(); }}>
+              <div><Mic onText={(t) => setReply((v) => joinText(v, t))} /></div>
               <textarea className="inp" rows={3} value={reply} onChange={(e) => setReply(e.target.value)} placeholder="اكتب ردًا أو معلومة إضافية…" />
               <button className="btn pri" disabled={!reply.trim() || send.isPending}><Send size={15} /> إرسال</button>
             </form>

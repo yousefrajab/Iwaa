@@ -8,7 +8,7 @@
   "start_url": "/map?source=app",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["window-controls-overlay", "standalone"],
+  "display_override": ["standalone"],
   "orientation": "any",
   "background_color": "#04241E",
   "theme_color": "#04241E",

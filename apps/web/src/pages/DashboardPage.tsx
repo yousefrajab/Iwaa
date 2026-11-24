@@ -1,6 +1,6 @@
 import { AID_LABEL, type AidType, type ProjectStage } from '@iwaa/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, BadgeCheck, Building2, ChartSpline, CircleAlert, FolderKanban, HeartHandshake, Map as MapIcon, Radio, Tent, Truck, Users } from 'lucide-react';
+import { Activity, BadgeCheck, ChartSpline, CircleAlert, FolderKanban, HeartHandshake, Map as MapIcon, Radio, Tent, Truck, Users } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { AreaChart, Donut, monthName } from '../components/charts';
 import { BaseMap, CampAreas, FitTo, LivePings, ringOf, type MapCamp } from '../components/maps';
@@ -19,7 +19,7 @@ type Dash = {
   projects: { id: number; name: string; stage: ProjectStage; org: string; donor: string; target: number; unit: string; endsAt: string; delivered: number; nominated: number; accepted: number }[];
   recent: { id: number; at: string; method: string; household: { id: number; code: string; headName: string }; camp: string; project: string }[];
 };
-const TYPE_COLOR: Record<AidType, string> = { FOOD: 'var(--pri)', SHELTER: 'var(--sky)', WATER: 'var(--teal)', HYGIENE: 'var(--violet)', BABY: 'var(--rose)', CLOTHES: 'var(--amber)', CASH: '#B5469B' };
+const TYPE_COLOR: Record<AidType, string> = { FOOD: 'var(--pri)', SHELTER: 'var(--sky)', WATER: 'var(--teal)', HYGIENE: 'var(--violet)', BABY: 'var(--rose)', CLOTHES: 'var(--amber)', CASH: '#B5469B' , OTHER: '#64748b'};
 const ALERT_ICON = { tent: Tent, users: Users, project: FolderKanban, check: BadgeCheck } as const;
 
 export function DashboardPage() {
@@ -38,7 +38,7 @@ export function DashboardPage() {
     <>
       <Hero
         title={`${hour < 12 ? 'صباح الخير' : 'مساء الخير'}، ${user?.name}`}
-        sub={`${isPlatform ? 'صورة حيّة لكل المؤسسات ومواقع الإيواء على المنصة' : `لوحة ${user?.org?.name}`} · ${new Date().toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
+        sub={`${isPlatform ? 'صورة حيّة لكل مواقع الإيواء على المنصة' : 'لوحة التحكم'} · ${new Date().toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}`}
         actions={<><span className="tag"><span className="pulse" />{live.length ? `${live.length} تسليم مباشر الآن` : 'البث الحيّ يعمل'}</span><Link className="hbtn" to="/map"><MapIcon size={17} />الخريطة الحيّة</Link><Link className="hbtn pri" to="/distribute"><Truck size={17} />تسليم ميداني</Link></>}
       >
         {d ? (
@@ -54,7 +54,7 @@ export function DashboardPage() {
       {!d ? <Skeleton h={420} /> : (
         <>
           <div className="tiles">
-            {isPlatform ? <Tile label="المؤسسات العاملة" value={d.orgs.length} Icon={Building2} tone="violet" note="جميعها نشطة" noteTone="pri" /> : <Tile label="الأسر المسجّلة" value={N(d.kpis.households)} Icon={Users} tone="violet" note={`${N(d.kpis.persons)} فرد`} />}
+            {<Tile label="الأسر المسجّلة" value={N(d.kpis.households)} Icon={Users} tone="violet" note={`${N(d.kpis.persons)} فرد`} />}
             <Tile label="مواقع الإيواء" value={d.camps.length} Icon={Tent} tone="teal" note={`سعة ${N(d.kpis.capacity)} فرد`} />
             <Tile label="مشاريع نشطة" value={d.kpis.activeProjects} Icon={FolderKanban} tone="sky" note={`${d.projects.filter((p) => p.stage === 'DELIVERY').length} في مرحلة التسليم`} noteTone="sky" />
             <Tile label="بانتظار التحقق" value={N(d.kpis.pending)} Icon={BadgeCheck} tone="amber" note="مطابقة مع السجل المدني" noteTone="amber" />
@@ -100,24 +100,16 @@ export function DashboardPage() {
             <Card title="الأعلى إشغالًا" Icon={Activity} tone="violet" right={<Link className="link" to="/camps">كل المواقع</Link>} flush>
               <div className="scroll"><table><thead><tr><th>الموقع</th><th>الأسر</th><th>الأفراد / السعة</th><th>الإشغال</th><th>حرجة</th><th>تسليمات الشهر</th></tr></thead><tbody>
                 {[...d.camps].sort((a, b) => b.persons / b.capacity - a.persons / a.capacity).slice(0, 7).map((c) => { const o = pct(c.persons, c.capacity); return (
-                  <tr key={c.id} className="click" onClick={() => nav(`/camps/${c.id}`)}><td><div className="who"><Ico Icon={Tent} tone={occTone(o)} size={16} small /><div><b>{c.name}</b><small>{c.region} · {c.org}</small></div></div></td><td>{N(c.households)}</td><td>{N(c.persons)} / {N(c.capacity)}</td><td style={{ minWidth: 150 }}><Progress value={o} tone={occTone(o)} /></td><td><Pill tone="rose">{N(c.critical)}</Pill></td><td>{N(c.deliveredMonth)}</td></tr>
+                  <tr key={c.id} className="click" onClick={() => nav(`/camps/${c.id}`)}><td><div className="who"><Ico Icon={Tent} tone={occTone(o)} size={16} small /><div><b>{c.name}</b><small>{c.region}</small></div></div></td><td>{N(c.households)}</td><td>{N(c.persons)} / {N(c.capacity)}</td><td style={{ minWidth: 150 }}><Progress value={o} tone={occTone(o)} /></td><td><Pill tone="rose">{N(c.critical)}</Pill></td><td>{N(c.deliveredMonth)}</td></tr>
                 ); })}
               </tbody></table></div>
             </Card>
           </div>
 
-          {isPlatform && (
-            <Card title="المؤسسات على المنصة" Icon={Building2} tone="violet" flush>
-              <div className="scroll"><table><thead><tr><th>المؤسسة</th><th>المواقع</th><th>الأسر</th><th>الأفراد</th><th>الإشغال</th><th>مشاريع نشطة</th><th>تغطية الشهر</th></tr></thead><tbody>
-                {d.orgs.map((o) => <tr key={o.id}><td><div className="who"><Avatar name={o.name} color={o.color} /><b>{o.name}</b></div></td><td>{o.camps}</td><td>{N(o.households)}</td><td>{N(o.persons)}</td><td style={{ minWidth: 150 }}><Progress value={pct(o.persons, o.capacity)} tone={occTone(pct(o.persons, o.capacity))} /></td><td><Pill tone="sky">{o.activeProjects}</Pill></td><td style={{ minWidth: 150 }}><Progress value={pct(o.deliveredMonth, o.households)} /></td></tr>)}
-              </tbody></table></div>
-            </Card>
-          )}
-
           <Card title="مشاريع جارية" Icon={FolderKanban} tone="sky" right={<Link className="link" to="/projects">كل المشاريع</Link>} flush>
-            <div className="scroll"><table><thead><tr><th>المشروع</th>{isPlatform && <th>المؤسسة</th>}<th>المرحلة</th><th>المستهدف</th><th>التقدم</th><th>آخر موعد</th></tr></thead><tbody>
+            <div className="scroll"><table><thead><tr><th>المشروع</th><th>المرحلة</th><th>المستهدف</th><th>التقدم</th><th>آخر موعد</th></tr></thead><tbody>
               {d.projects.map((p) => { const [v, t, l] = p.stage === 'DELIVERY' ? [p.delivered, p.accepted || p.target, 'سُلّم'] : ['NOMINATION', 'REVIEW'].includes(p.stage) ? [p.nominated, p.target, 'رُشّح'] : [0, p.target, 'لم يبدأ']; return (
-                <tr key={p.id} className="click" onClick={() => nav(`/projects/${p.id}`)}><td><div className="who"><Ico Icon={FolderKanban} tone="sky" size={16} small /><div><b>{p.name}</b><small>{p.donor}</small></div></div></td>{isPlatform && <td>{p.org}</td>}<td><StagePill stage={p.stage} /></td><td>{N(p.target)} {p.unit}</td><td style={{ minWidth: 170 }}><Progress value={pct(v, t)} /><small className="muted">{l} {N(v)} من {N(t)}</small></td><td className="num">{dateAr(p.endsAt)}</td></tr>
+                <tr key={p.id} className="click" onClick={() => nav(`/projects/${p.id}`)}><td><div className="who"><Ico Icon={FolderKanban} tone="sky" size={16} small /><div><b>{p.name}</b><small>{p.donor}</small></div></div></td><td><StagePill stage={p.stage} /></td><td>{N(p.target)} {p.unit}</td><td style={{ minWidth: 170 }}><Progress value={pct(v, t)} /><small className="muted">{l} {N(v)} من {N(t)}</small></td><td className="num">{dateAr(p.endsAt)}</td></tr>
               ); })}
             </tbody></table></div>
           </Card>

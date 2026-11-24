@@ -1,4 +1,4 @@
-import { AID_LABEL, AID_TYPES } from '@iwaa/shared';
+import { aidName, AID_TYPES } from '@iwaa/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
@@ -55,14 +55,14 @@ async function receivedWhere(req: Express.Request & import('express').Request, f
   return { where, camps };
 }
 
-async function shape(rows: { id: number; householdId: number; campId: number; projectId: number; method: string; deliveredAt: Date; agent: { name: string } | null; project: { name: string; aidType: (typeof AID_TYPES)[number]; unit: string }; camp: { name: string } }[]) {
+async function shape(rows: { id: number; householdId: number; campId: number; projectId: number; method: string; deliveredAt: Date; agent: { name: string } | null; project: { name: string; aidType: (typeof AID_TYPES)[number]; aidLabel: string | null; unit: string }; camp: { name: string } }[]) {
   const hh = await prisma.household.findMany({ where: { AND: [ANY, { id: { in: [...new Set(rows.map((r) => r.householdId))] } }] }, select: { id: true, code: true, headName: true, headNationalId: true, size: true, deletedAt: true, section: { select: { name: true } } } });
   return rows.map((r) => {
     const h = hh.find((x) => x.id === r.householdId);
-    return { id: r.id, at: r.deliveredAt, method: r.method, camp: r.camp.name, project: r.project.name, projectId: r.projectId, aid: AID_LABEL[r.project.aidType], unit: r.project.unit, agent: r.agent?.name ?? null, family: h ? { id: h.id, code: h.code, headName: h.headName, nationalId: h.headNationalId, size: h.size, section: h.section?.name ?? null, deleted: !!h.deletedAt } : null };
+    return { id: r.id, at: r.deliveredAt, method: r.method, camp: r.camp.name, project: r.project.name, projectId: r.projectId, aid: aidName(r.project.aidType, r.project.aidLabel), unit: r.project.unit, agent: r.agent?.name ?? null, family: h ? { id: h.id, code: h.code, headName: h.headName, nationalId: h.headNationalId, size: h.size, section: h.section?.name ?? null, deleted: !!h.deletedAt } : null };
   });
 }
-const INCLUDE = { agent: { select: { name: true } }, project: { select: { name: true, aidType: true, unit: true } }, camp: { select: { name: true } } } as const;
+const INCLUDE = { agent: { select: { name: true } }, project: { select: { name: true, aidType: true, aidLabel: true, unit: true } }, camp: { select: { name: true } } } as const;
 
 /** The delivery register: every hand-over in scope, newest first, with totals. */
 receivedRouter.get('/', async (req, res) => {
@@ -95,13 +95,13 @@ receivedRouter.get('/beneficiaries', async (req, res) => {
   const take = 50;
   // A project handed out without a prepared list: its beneficiaries are those who actually received.
   if ((await prisma.nomination.count({ where: { projectId: f.project, campId: { in: camps } } })) === 0) {
-    const project = await prisma.project.findFirst({ where: { id: f.project, quotas: { some: { campId: { in: camps } } } }, select: { id: true, name: true, unit: true, aidType: true, stage: true } });
+    const project = await prisma.project.findFirst({ where: { id: f.project, quotas: { some: { campId: { in: camps } } } }, select: { id: true, name: true, unit: true, aidType: true, aidLabel: true, stage: true } });
     if (!project) throw new HttpError(404, 'المشروع غير موجود أو خارج نطاقك.');
     const dw: Prisma.DeliveryWhereInput = { projectId: f.project, campId: { in: camps }, ...(ids ? { householdId: { in: ids } } : {}) };
     const [total, dels] = await Promise.all([prisma.delivery.count({ where: dw }), prisma.delivery.findMany({ where: dw, include: INCLUDE, orderBy: { deliveredAt: 'desc' }, skip: (f.page - 1) * take, take })]);
     const shown = await shape(dels);
     res.json({
-      project: { id: project.id, name: project.name, unit: project.unit, aid: AID_LABEL[project.aidType], stage: project.stage }, noList: true,
+      project: { id: project.id, name: project.name, unit: project.unit, aid: aidName(project.aidType, project.aidLabel), stage: project.stage }, noList: true,
       delivered: total, pending: 0, total: f.status === 'pending' ? 0 : total, pages: Math.max(1, Math.ceil(total / take)), page: f.page,
       rows: f.status === 'pending' ? [] : shown.filter((r) => r.family).map((r, i) => ({ id: r.id, rank: (f.page - 1) * take + i + 1, camp: r.camp, status: 'DELIVERED', slotAt: null, receivedAt: r.at, family: { id: r.family!.id, code: r.family!.code, headName: r.family!.headName, nationalId: maskId(r.family!.nationalId), size: r.family!.size, phone: '' } })),
     });
@@ -110,7 +110,7 @@ receivedRouter.get('/beneficiaries', async (req, res) => {
   const base: Prisma.NominationWhereInput = { projectId: f.project, campId: { in: camps }, status: { in: ['APPROVED', 'DELIVERED'] }, ...(ids ? { householdId: { in: ids } } : {}) };
   const where: Prisma.NominationWhereInput = { ...base, ...(f.status === 'delivered' ? { status: 'DELIVERED' } : f.status === 'pending' ? { status: 'APPROVED' } : {}) };
   const [project, counts, total, rows, campNames] = await Promise.all([
-    prisma.project.findFirst({ where: { id: f.project, quotas: { some: { campId: { in: camps } } } }, select: { id: true, name: true, unit: true, aidType: true, stage: true } }),
+    prisma.project.findFirst({ where: { id: f.project, quotas: { some: { campId: { in: camps } } } }, select: { id: true, name: true, unit: true, aidType: true, aidLabel: true, stage: true } }),
     prisma.nomination.groupBy({ by: ['status'], where: { projectId: f.project, campId: { in: camps }, status: { in: ['APPROVED', 'DELIVERED'] } }, _count: true }),
     prisma.nomination.count({ where }),
     prisma.nomination.findMany({ where, orderBy: [{ campId: 'asc' }, { rank: 'asc' }], skip: (f.page - 1) * take, take, include: { household: { select: { id: true, code: true, headName: true, headNationalId: true, size: true, phone: true } } } }),
@@ -120,7 +120,7 @@ receivedRouter.get('/beneficiaries', async (req, res) => {
   const dels = await prisma.delivery.findMany({ where: { projectId: f.project, householdId: { in: rows.map((r) => r.householdId) } }, select: { householdId: true, deliveredAt: true } });
   const n = (s: string) => counts.find((c) => c.status === s)?._count ?? 0;
   res.json({
-    project: { id: project.id, name: project.name, unit: project.unit, aid: AID_LABEL[project.aidType], stage: project.stage },
+    project: { id: project.id, name: project.name, unit: project.unit, aid: aidName(project.aidType, project.aidLabel), stage: project.stage },
     delivered: n('DELIVERED'), pending: n('APPROVED'), total, pages: Math.max(1, Math.ceil(total / take)), page: f.page,
     rows: rows.filter((r) => r.household).map((r) => ({ id: r.id, rank: r.rank, camp: campNames.find((c) => c.id === r.campId)?.name ?? '', status: r.status, slotAt: r.slotAt, receivedAt: dels.find((d) => d.householdId === r.householdId)?.deliveredAt ?? null, family: { id: r.household.id, code: r.household.code, headName: r.household.headName, nationalId: maskId(r.household.headNationalId), size: r.household.size, phone: r.household.phone } })),
   });
@@ -175,9 +175,9 @@ const reportQuery = z.object({
 });
 const pctOf = (a: number, b: number) => (b > 0 ? Math.min(100, Math.round((a / b) * 100)) : 0);
 
-async function aidReport(req: Express.Request & import('express').Request) {
-  const f = reportQuery.parse(req.query);
-  const camps = await scope(req, f.camp);
+export type ReportFilters = z.infer<typeof reportQuery>;
+/** The aid report's figures for a set of camps (shared with the official, signed reports). */
+export async function buildAidReport(camps: number[], f: ReportFilters) {
   const projects = await prisma.project.findMany({
     where: {
       quotas: { some: { campId: { in: camps } } }, ...(f.aid ? { aidType: f.aid } : {}), ...(f.stage ? { stage: f.stage as never } : {}),
@@ -197,11 +197,17 @@ async function aidReport(req: Express.Request & import('express').Request) {
       return { id: q.campId, name: q.camp.name, quota: q.quota, accepted: q.accepted, delivered, pct: pctOf(delivered, Math.max(q.accepted, q.quota)) };
     });
     const quota = cs.reduce((a, c) => a + c.quota, 0), accepted = cs.reduce((a, c) => a + c.accepted, 0), delivered = cs.reduce((a, c) => a + c.delivered, 0);
-    return { id: p.id, name: p.name, org: p.org.name, donor: p.donor.name, aid: AID_LABEL[p.aidType], aidType: p.aidType, unit: p.unit, stage: p.stage, initiative: p.initiative, startsAt: p.startsAt, endsAt: p.endsAt, quota, accepted, delivered, remaining: Math.max(0, Math.max(accepted, quota) - delivered), pct: pctOf(delivered, Math.max(accepted, quota)), camps: cs };
+    return { id: p.id, name: p.name, org: p.org.name, donor: p.donor.name, aid: aidName(p.aidType, p.aidLabel), aidType: p.aidType, unit: p.unit, stage: p.stage, initiative: p.initiative, startsAt: p.startsAt, endsAt: p.endsAt, quota, accepted, delivered, remaining: Math.max(0, Math.max(accepted, quota) - delivered), pct: pctOf(delivered, Math.max(accepted, quota)), camps: cs };
   });
   const group = (key: 'aid' | 'donor') => [...rows.reduce((m, r) => { const g = m.get(r[key]) ?? { name: r[key], projects: 0, quota: 0, delivered: 0 }; g.projects++; g.quota += r.quota; g.delivered += r.delivered; return m.set(r[key], g); }, new Map<string, { name: string; projects: number; quota: number; delivered: number }>()).values()].sort((a, b) => b.delivered - a.delivered);
   const quota = rows.reduce((a, r) => a + r.quota, 0), delivered = rows.reduce((a, r) => a + r.delivered, 0);
-  return { totals: { projects: rows.length, quota, delivered, pct: pctOf(delivered, quota), families, active: rows.filter((r) => r.stage === 'DELIVERY').length }, byAid: group('aid'), byDonor: group('donor'), rows, camps: await prisma.camp.findMany({ where: { id: { in: await scopedCampIds(req.user!) } }, select: { id: true, name: true }, orderBy: { id: 'asc' } }) };
+  return { totals: { projects: rows.length, quota, delivered, pct: pctOf(delivered, quota), families, active: rows.filter((r) => r.stage === 'DELIVERY').length }, byAid: group('aid'), byDonor: group('donor'), rows };
+}
+
+async function aidReport(req: Express.Request & import('express').Request) {
+  const f = reportQuery.parse(req.query);
+  const r = await buildAidReport(await scope(req, f.camp), f);
+  return { ...r, camps: await prisma.camp.findMany({ where: { id: { in: await scopedCampIds(req.user!) } }, select: { id: true, name: true }, orderBy: { id: 'asc' } }) };
 }
 
 receivedRouter.get('/report', async (req, res) => { res.json(await aidReport(req as never)); });
@@ -210,7 +216,7 @@ receivedRouter.get('/report/export', async (req, res) => {
   const r = await aidReport(req as never);
   const wb = newWorkbook();
   addSheet(wb, 'ملخص المشاريع', [
-    { header: 'المشروع', key: 'name', width: 34 }, { header: 'المؤسسة', key: 'org', width: 22 }, { header: 'الجهة المانحة', key: 'donor', width: 24 }, { header: 'النوع', key: 'aid', width: 14 }, { header: 'المرحلة', key: 'stage', width: 12 },
+    { header: 'المشروع', key: 'name', width: 34 }, { header: 'الجهة المانحة', key: 'donor', width: 24 }, { header: 'النوع', key: 'aid', width: 14 }, { header: 'المرحلة', key: 'stage', width: 12 },
     { header: 'من', key: 'from', width: 12 }, { header: 'إلى', key: 'to', width: 12 }, { header: 'الحصة', key: 'quota', width: 10 }, { header: 'المعتمدون', key: 'accepted', width: 11 }, { header: 'المسلَّم', key: 'delivered', width: 10 }, { header: 'المتبقي', key: 'remaining', width: 10 }, { header: 'الإنجاز %', key: 'pct', width: 11 },
   ], r.rows.map((p) => ({ ...p, from: p.startsAt.toLocaleDateString('en-GB'), to: p.endsAt.toLocaleDateString('en-GB') })), 'تقرير الإغاثات — ملخص المشاريع');
   addSheet(wb, 'حسب المخيم', [

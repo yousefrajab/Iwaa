@@ -180,7 +180,7 @@ export function StaffOverview() {
           <thead><tr><th>المخيم</th><th>المدير</th><th>الطاقم</th><th>يقيمون خارج المخيم</th><th>حسابات المنصة</th><th /></tr></thead>
           <tbody>{q.data.camps.map((c) => (
             <tr key={c.id}>
-              <td><b>{c.name}</b><small className="sub">{c.org}</small></td>
+              <td><b>{c.name}</b></td>
               <td>{c.manager.name}{c.manager.livesInCamp === false && <Pill tone="amber">خارج المخيم</Pill>}</td>
               <td>{N(c.staff)}</td>
               <td className={cx(c.staffOutside + c.outsideFamilies > 0 && 'warn-t')}><b>{N(c.staffOutside + c.outsideFamilies)}</b><small className="sub">{N(c.outsideFamilies)} أسرة · {N(c.staffOutside)} من الطاقم</small></td>

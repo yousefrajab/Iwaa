@@ -1,4 +1,5 @@
 import { REPORT_KINDS, REPORT_LABEL, type ReportStatus } from '@iwaa/shared';
+import { Mic, joinText } from '../components/voice';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck, FileText, Pencil, Plus, Printer, Send, Trash2 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
@@ -90,9 +91,9 @@ export function ReportEditPage() {
       </Card>
       <Card title="المحتوى" Icon={Pencil}>
         <div className="report-fields">
-          <label className="fld"><span>الملخص *</span><textarea className="inp" rows={5} value={f.summary} onChange={(e) => set('summary', e.target.value)} required /></label>
-          <label className="fld"><span>الملاحظات والمخالفات</span><textarea className="inp" rows={7} value={f.findings} onChange={(e) => set('findings', e.target.value)} placeholder="- ملاحظة في كل سطر" /></label>
-          <label className="fld"><span>التوصيات</span><textarea className="inp" rows={6} value={f.recommendations} onChange={(e) => set('recommendations', e.target.value)} placeholder="- توصية في كل سطر" /></label>
+          <label className="fld"><span>الملخص * <Mic onText={(t) => set('summary', joinText(f.summary, t))} /></span><textarea className="inp" rows={5} value={f.summary} onChange={(e) => set('summary', e.target.value)} required /></label>
+          <label className="fld"><span>الملاحظات والمخالفات <Mic onText={(t) => set('findings', joinText(f.findings, t))} /></span><textarea className="inp" rows={7} value={f.findings} onChange={(e) => set('findings', e.target.value)} placeholder="- ملاحظة في كل سطر" /></label>
+          <label className="fld"><span>التوصيات <Mic onText={(t) => set('recommendations', joinText(f.recommendations, t))} /></span><textarea className="inp" rows={6} value={f.recommendations} onChange={(e) => set('recommendations', e.target.value)} placeholder="- توصية في كل سطر" /></label>
         </div>
       </Card>
     </form>

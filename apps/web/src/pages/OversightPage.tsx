@@ -34,7 +34,7 @@ export function OversightPage() {
 
   return (
     <>
-      <Hero title={user?.role === 'CAMP_MONITOR' ? `رقابة ${user.camp?.name ?? 'المخيم'}` : 'الرقابة العليا'} sub={`${user?.role === 'CAMP_MONITOR' ? 'عضو رقابة المخيم' : user?.org ? `مخيمات ${user.org.name}` : 'كل المخيمات على المنصة'} · اعتماد الأسر الجديدة، ومتابعة المساعدات الداخلة والخارجة، والصادر والوارد المالي، والشكاوى والتقارير.`}
+      <Hero title={user?.role === 'CAMP_MONITOR' ? `رقابة ${user.camp?.name ?? 'المخيم'}` : 'الرقابة العليا'} sub={`${user?.role === 'CAMP_MONITOR' ? 'عضو رقابة المخيم' : 'كل المخيمات على المنصة'} · اعتماد الأسر الجديدة، ومتابعة المساعدات الداخلة والخارجة، والصادر والوارد المالي، والشكاوى والتقارير.`}
         actions={<><Link className="hbtn" to="/complaints"><MessageSquareWarning size={16} /> الشكاوى{t?.complaints ? ` (${t.complaints})` : ''}</Link><Link className="hbtn" to="/oversight/reports"><FileText size={16} /> التقارير{t?.reportsToReview && user?.role !== 'CAMP_MONITOR' ? ` (${t.reportsToReview} للمراجعة)` : ''}</Link></>}>
         <Glass>
           <GlassKpi label="أسر بانتظار الاعتماد" Icon={Users} value={t ? N(t.pending) : '…'} note="سجّلها مدخلو البيانات" tone={t?.pending ? 'dn' : 'up'} />
@@ -60,7 +60,7 @@ function CampsTable({ data, go }: { data: Summary; go: (t: Tab, c?: number) => v
           <tbody>
             {data.camps.map((c) => (
               <tr key={c.id}>
-                <td><b>{c.name}</b><small className="sub" style={{ color: c.org.color }}>{c.org.name}</small></td>
+                <td><b>{c.name}</b></td>
                 <td>{c.pending ? <button className="lnk" onClick={() => go('families', c.id)}><Pill tone="amber" dot>{N(c.pending)}</Pill></button> : <span className="ok-t">لا شيء</span>}</td>
                 <td className="nowrap">{c.money.map((m) => <div key={m.currency} className={cx('amt', m.balance < 0 ? 'out' : 'in')}>{N(Math.round(m.balance))} {cur(m.currency)}</div>)}{!c.money.length && '—'}</td>
                 <td className="nowrap muted">{c.money30.map((m) => <div key={m.currency}>+{N(Math.round(m.in))} / −{N(Math.round(m.out))} {cur(m.currency)}</div>)}{!c.money30.length && '—'}</td>
