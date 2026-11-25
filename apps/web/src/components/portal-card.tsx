@@ -5,7 +5,7 @@ import { Card, Pill } from './ui';
 import { QrCode } from './qr';
 import { dateAr, get, post } from '../lib/api';
 
-type P = { optOut?: boolean; active: boolean; mustChange: boolean; activatedAt: string | null; linked: boolean; linkedAt: string | null; locked: boolean; botReady: boolean; bot: string | null };
+type P = { active: boolean; mustChange: boolean; activatedAt: string | null; linked: boolean; linkedAt: string | null; locked: boolean; botReady: boolean; bot: string | null };
 type L = { code: string; url: string | null; expiresAt: string; botReady: boolean };
 const call = (method: string, path: string, body?: unknown) => fetch(`/api/v1${path}`, { method, credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error ?? 'تعذّر التنفيذ'); return d; });
 
@@ -19,7 +19,6 @@ export function PortalCard({ id }: { id: number }) {
   const activate = useMutation({ mutationFn: () => post<{ pin: string }>(`/board/portal/${id}/activate`), onSuccess: (r) => { setPin(r.pin); refresh(); } });
   const mk = useMutation({ mutationFn: () => post<L>(`/board/portal/${id}/link`), onSuccess: setLink });
   const lock = useMutation({ mutationFn: (locked: boolean) => call('PATCH', `/board/portal/${id}`, { locked }), onSuccess: refresh });
-  const optOut = useMutation({ mutationFn: (v: boolean) => call('PATCH', `/board/portal/${id}/optout`, { optOut: v }), onSuccess: refresh });
   const unlink = useMutation({ mutationFn: () => call('DELETE', `/board/portal/${id}/telegram`), onSuccess: () => { setLink(null); refresh(); } });
   const p = q.data;
   if (!p) return null;
@@ -46,7 +45,6 @@ export function PortalCard({ id }: { id: number }) {
           </div>
         )}
         <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
-        <label className="poly-check"><input type="checkbox" checked={!!p.optOut} disabled={optOut.isPending} onChange={(e) => optOut.mutate(e.target.checked)} /> الأسرة طلبت عدم إرسال رسائل لها (تيليجرام/نصية/واتساب)</label>
         {(activate.isError || mk.isError || lock.isError || unlink.isError) && <div className="err-line">{((activate.error ?? mk.error ?? lock.error ?? unlink.error) as Error).message}</div>}
       </div>
     </Card>

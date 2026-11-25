@@ -5,10 +5,10 @@ import { Megaphone, MessageCircleQuestion, Pin, Send, Trash2 } from 'lucide-reac
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Card, ErrorBox, Hero, Pill, Skeleton } from '../components/ui';
-import { ago, get, N, post } from '../lib/api';
+import { ago, get, post } from '../lib/api';
 
 type Board = {
-  canWrite: boolean; canManage: boolean; canSms?: boolean; me: number; telegram: boolean;
+  canWrite: boolean; canManage: boolean; me: number; telegram: boolean;
   camps: { id: number; name: string; linked: number }[]; sections: { id: number; name: string; campId: number }[];
   posts: { id: number; campId: number; camp: string; sectionId: number | null; title: string; body: string; urgent: boolean; pinned: boolean; at: string; author: string; authorId: number; role: Role }[];
 };
@@ -18,18 +18,17 @@ const call = (method: string, path: string, body?: unknown) => fetch(`/api/v1${p
 export function BoardPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['board'], queryFn: () => get<Board>('/board/posts') });
-  const [f, setF] = useState({ campId: '', sectionId: '', title: '', body: '', urgent: false, sms: false });
+  const [f, setF] = useState({ campId: '', sectionId: '', title: '', body: '', urgent: false });
   const refresh = () => void qc.invalidateQueries({ queryKey: ['board'] });
   const create = useMutation({
-    mutationFn: () => post<{ telegramSent: number; smsSent?: number; smsDry?: number }>('/board/posts', { campId: Number(f.campId || q.data!.camps[0]!.id), sectionId: f.sectionId ? Number(f.sectionId) : null, title: f.title, body: f.body, urgent: f.urgent, sms: f.sms }),
-    onSuccess: () => { setF({ ...f, title: '', body: '', urgent: false, sms: false }); refresh(); },
+    mutationFn: () => post<{ telegramSent: number }>('/board/posts', { campId: Number(f.campId || q.data!.camps[0]!.id), sectionId: f.sectionId ? Number(f.sectionId) : null, title: f.title, body: f.body, urgent: f.urgent }),
+    onSuccess: () => { setF({ ...f, title: '', body: '', urgent: false }); refresh(); },
   });
   const pin = useMutation({ mutationFn: (v: { id: number; pinned: boolean }) => call('PATCH', `/board/posts/${v.id}`, { pinned: v.pinned }), onSuccess: refresh });
   const del = useMutation({ mutationFn: (id: number) => call('DELETE', `/board/posts/${id}`), onSuccess: refresh });
   if (q.isError) return <ErrorBox error={q.error} />;
   const d = q.data;
   const campId = Number(f.campId || d?.camps[0]?.id || 0);
-  const reach = useQuery({ queryKey: ['msg', 'reach', campId, f.sectionId], queryFn: () => get<{ total: number; telegram: number; smsOnly: number; noPhone: number; provider: { live: boolean } }>(`/messages/reach?camp=${campId}${f.sectionId ? `&section=${f.sectionId}` : ''}`), enabled: !!d?.canWrite && !!campId && f.sms });
   return (
     <>
       <Hero title="إعلانات المخيم للأسر" sub="ما تكتبه هنا يظهر في بوابة كل أسرة، ويصل على تيليجرام لمن ربط حسابه. الأسر تقرأ فقط، وأي استفسار منها يصلكم كرسالة منظّمة." />
@@ -42,11 +41,10 @@ export function BoardPage() {
                 <label className="fld"><span>لمن؟</span><select className="inp" value={f.sectionId} onChange={(e) => setF({ ...f, sectionId: e.target.value })}><option value="">كل المخيم ({d.camps.find((c) => c.id === campId)?.linked ?? 0} أسرة على تيليجرام)</option>{d.sections.filter((s) => s.campId === campId).map((s) => <option key={s.id} value={s.id}>قاطع {s.name} فقط</option>)}</select></label>
                 <label className="fld" style={{ gridColumn: '1 / -1' }}><span>العنوان *</span><input className="inp" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={120} /></label>
                 <label className="fld" style={{ gridColumn: '1 / -1' }}><span>النص * <Mic onText={(t) => setF((s) => ({ ...s, body: joinText(s.body, t) }))} /></span><textarea className="inp" rows={4} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} maxLength={2000} style={{ height: 'auto', padding: 10 }} /></label>
-                {d.canSms && <label style={{ display: 'flex', gap: 8, alignItems: 'center', gridColumn: '1 / -1' }}><input type="checkbox" checked={f.sms} onChange={(e) => setF({ ...f, sms: e.target.checked })} /> أرسل أيضًا برسالة نصية للأسر غير المربوطة بتيليجرام{f.sms && reach.data && <small className="muted"> — ستصل {N(reach.data.smsOnly)} أسرة ({N(reach.data.telegram)} على تيليجرام، {N(reach.data.noPhone)} بلا جوال صالح){reach.data.provider.live ? '' : ' · الوضع تجريبي: لن تُرسل فعليًا'}</small>}</label>}
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}><input type="checkbox" checked={f.urgent} onChange={(e) => setF({ ...f, urgent: e.target.checked })} /> عاجل 🚨</label>
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn pri" disabled={create.isPending || f.title.trim().length < 3 || f.body.trim().length < 3}><Send size={15} /> {create.isPending ? 'جارٍ النشر…' : 'نشر للأسر'}</button></div>
                 {create.isError && <div className="err-line" style={{ gridColumn: '1 / -1' }}>{create.error.message}</div>}
-                {create.isSuccess && <div className="signup-ok" style={{ gridColumn: '1 / -1' }}>نُشر المنشور{create.data.telegramSent ? ` ووصل ${create.data.telegramSent} أسرة على تيليجرام` : ''}{create.data.smsSent ? ` و${create.data.smsSent} برسالة نصية` : ''}{create.data.smsDry ? ` (${create.data.smsDry} رسالة نصية سُجّلت تجريبيًا)` : ''} ✓</div>}
+                {create.isSuccess && <div className="signup-ok" style={{ gridColumn: '1 / -1' }}>نُشر المنشور{create.data.telegramSent ? ` ووصل ${create.data.telegramSent} أسرة على تيليجرام` : ''} ✓</div>}
               </form>
             </Card>
           )}

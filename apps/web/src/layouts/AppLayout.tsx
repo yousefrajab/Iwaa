@@ -1,5 +1,5 @@
 import { can, ROLE_LABEL } from '@iwaa/shared';
-import { Bot, HeartHandshake, FileBadge, Gauge, MessageSquareText, CloudOff, CloudUpload, Siren, DatabaseBackup, History, PanelRightClose, PanelRightOpen, ListChecks, Megaphone, MessageCircleQuestion, BarChart3, Building2, ClipboardList, FileText, QrCode, Trash2, UserCog, IdCard, MessageCircle, MessageSquareWarning, Package, ScanLine, ShieldAlert, Wallet, Database, FolderKanban, LayoutDashboard, LogOut, Map, Menu, Moon, Search, ShieldCheck, Sun, Tent, Truck, UserPlus, Users, X, type LucideIcon } from 'lucide-react';
+import { Bot, HeartHandshake, FileBadge, Gauge, CloudOff, CloudUpload, Siren, DatabaseBackup, History, PanelRightClose, PanelRightOpen, ListChecks, Megaphone, MessageCircleQuestion, BarChart3, Building2, ClipboardList, FileText, QrCode, Trash2, UserCog, IdCard, MessageCircle, MessageSquareWarning, Package, ScanLine, ShieldAlert, Wallet, Database, FolderKanban, LayoutDashboard, LogOut, Map, Menu, Moon, Search, ShieldCheck, Sun, Tent, Truck, UserPlus, Users, X, type LucideIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BackButton } from '../components/back';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router';
@@ -61,7 +61,6 @@ export function AppLayout() {
   const aidReports: Item = { to: '/aid-reports', label: 'تقارير الإغاثات', Icon: FileText };
   const officialItem: Item[] = can(user.role, 'reports.issue') ? [{ to: '/official-reports', label: 'التقارير الرسمية', Icon: FileBadge }] : [];
   const healthItem: Item[] = can(user.role, 'health.view') ? [{ to: '/health', label: 'مؤشرات المخيمات', Icon: Gauge }] : [];
-  const outboxItem: Item[] = can(user.role, 'messages.send') ? [{ to: '/outbox', label: 'سجل الرسائل', Icon: MessageSquareText }] : [];
   const alertsItem: Item[] = can(user.role, 'alerts.view') ? [{ to: '/alerts', label: 'التنبيهات والاشتباه', Icon: Siren }] : [];
   const aiItem: Item[] = can(user.role, 'ai.use') ? [{ to: '/assistant', label: 'المساعد الذكي', Icon: Bot }] : [];
   const priorityItem: Item[] = can(user.role, 'priority.view') ? [{ to: '/priority', label: 'أولوية الأسر', Icon: HeartHandshake }] : [];
@@ -74,7 +73,7 @@ export function AppLayout() {
   const groups: { title?: string; items: Item[] }[] = user.role === 'CAMP_MONITOR' ? [
     // A camp's oversight member: its decisions, its complaints, its reports — for one camp.
     { items: [oversight, ...healthItem, ...alertsItem, ...priorityItem, ...aiItem, received, aidReports, ...officialItem, complaints, oreports, scan] },
-    { title: 'المخيم', items: [...board, ...outboxItem, { to: `/camps/${user.camp?.id}`, label: user.camp?.name ?? 'المخيم', Icon: Tent, end: true }, { to: '/households', label: 'الأسر والأفراد', Icon: Users, end: true }, { to: '/oversight?tab=aid', label: 'المساعدات الواردة', Icon: Package }, { to: '/oversight?tab=finance', label: 'الصادر والوارد', Icon: Wallet }, { to: '/registry', label: 'السجل والكشوف', Icon: ClipboardList }, ...staffLink, ...trash] },
+    { title: 'المخيم', items: [...board, { to: `/camps/${user.camp?.id}`, label: user.camp?.name ?? 'المخيم', Icon: Tent, end: true }, { to: '/households', label: 'الأسر والأفراد', Icon: Users, end: true }, { to: '/oversight?tab=aid', label: 'المساعدات الواردة', Icon: Package }, { to: '/oversight?tab=finance', label: 'الصادر والوارد', Icon: Wallet }, { to: '/registry', label: 'السجل والكشوف', Icon: ClipboardList }, ...staffLink, ...trash] },
     { title: 'التواصل', items: [chat] },
   ] : user.role === 'MONITOR' ? [
     // Oversight: decisions first, then everything it watches.
@@ -84,13 +83,13 @@ export function AppLayout() {
     { title: 'التواصل', items: [chat] },
   ] : user.role === 'DATA_ADMIN' ? [
     // Data entry works on one camp: its registry first, then registering and importing.
-    { items: [registry, { to: '/households/new', label: 'تسجيل أسرة', Icon: UserPlus }, { to: '/households', label: 'بحث في الأسر', Icon: Users, end: true }, ...priorityItem, scan, ...labels, ...board, ...outboxItem, ...trash] },
+    { items: [registry, { to: '/households/new', label: 'تسجيل أسرة', Icon: UserPlus }, { to: '/households', label: 'بحث في الأسر', Icon: Users, end: true }, ...priorityItem, scan, ...labels, ...board, ...trash] },
     { title: 'البيانات', items: [received, aidReports, ...officialItem, ...historyImport, { to: '/civil', label: 'السجل المدني', Icon: IdCard }, { to: '/data', label: 'الاستيراد والتصدير', Icon: Database }, { to: '/reports', label: 'التقارير', Icon: BarChart3 }, { to: '/map', label: 'الخريطة', Icon: Map }] },
     { title: 'التواصل', items: [chat] },
   ] : [
     { items: [{ to: '/map', label: 'الخريطة الحيّة', Icon: Map }, field ? distribute : campStaff ? { to: `/camps/${user.camp?.id}`, label: 'مخيمي', Icon: Tent, end: true } : { to: '/dashboard', label: 'لوحة التحكم', Icon: LayoutDashboard }] },
     { title: 'الميدان', items: [...(campStaff ? [] : [{ to: '/camps', label: 'المخيمات والإيواء', Icon: Tent }]), { to: '/households', label: 'الأسر والأفراد', Icon: Users, end: true }, ...(can(user.role, 'tents.scan') ? [scan] : []), ...labels,
-      ...(user.role === 'CAMP_MANAGER' && user.camp ? [{ to: `/camps/${user.camp.id}/aid`, label: 'المساعدات الداخلة', Icon: Package }, { to: `/camps/${user.camp.id}/finance`, label: 'الصادر والوارد', Icon: Wallet }, ...staffLink, complaints, oreports, ...board, ...outboxItem, ...healthItem, ...priorityItem, ...aiItem] : []), ...(user.role === 'CAMP_MANAGER' ? trash : [])] },
+      ...(user.role === 'CAMP_MANAGER' && user.camp ? [{ to: `/camps/${user.camp.id}/aid`, label: 'المساعدات الداخلة', Icon: Package }, { to: `/camps/${user.camp.id}/finance`, label: 'الصادر والوارد', Icon: Wallet }, ...staffLink, complaints, oreports, ...board, ...healthItem, ...priorityItem, ...aiItem] : []), ...(user.role === 'CAMP_MANAGER' ? trash : [])] },
     { title: 'الإغاثة', items: [{ to: '/projects', label: 'المشاريع', Icon: FolderKanban }, ...(field || !can(user.role, 'deliveries.record') ? [] : [distribute])] },
     { title: 'البيانات والتقارير', items: [
       ...(can(user.role, 'reports.view') ? [received, aidReports] : []),
@@ -106,7 +105,6 @@ export function AppLayout() {
       ...alertsItem,
       ...priorityItem,
       ...aiItem,
-      ...(user.role === 'PLATFORM_ADMIN' || user.role === 'SUPERVISOR' ? outboxItem : []),
       ...(can(user.role, 'backups.manage') ? [{ to: '/backups', label: 'النسخ الاحتياطي', Icon: DatabaseBackup }] : []),
       ...(user.role === 'PLATFORM_ADMIN' ? [oversight, complaints, oreports] : []),
     ] },

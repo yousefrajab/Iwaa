@@ -10,7 +10,6 @@ import { download } from '../lib/download';
 type Row = { id: number; at: string; method: string; camp: string; project: string; projectId: number; aid: string; unit: string; agent: string | null; family: { id: number; code: string; headName: string; nationalId: string; size: number; section: string | null; deleted: boolean } | null };
 type Reg = { total: number; families: number; pages: number; page: number; byProject: { id: number; name: string; count: number }[]; projects: { id: number; name: string }[]; camps: { id: number; name: string }[]; rows: Row[] };
 type Ben = { noList?: boolean; project: { id: number; name: string; unit: string; aid: string; stage: string }; delivered: number; pending: number; total: number; pages: number; page: number; rows: { id: number; rank: number; camp: string; status: string; slotAt: string | null; receivedAt: string | null; family: { id: number; code: string; headName: string; nationalId: string; size: number; phone: string } }[] };
-const METHOD: Record<string, string> = { QR: 'مسح QR', SMS: 'رمز SMS', MANUAL: 'يدوي', SIGNATURE: 'توقيع', PAPER: 'كشف ورقي سابق', ID: 'هوية' };
 
 /** The register of who received what, and each project's beneficiary list (received / not yet). For oversight, managers and admins within their own scope. */
 export function ReceivedPage() {
@@ -77,13 +76,13 @@ export function ReceivedPage() {
         <Card title="سجل الاستلام" hint={d ? `${N(d.total)} عملية` : undefined} Icon={PackageCheck} tone="teal" flush right={<Pager d={d} set={(p) => setF({ ...f, page: p })} />}>
           {!d ? <Skeleton h={300} /> : (
             <div className="scroll"><table>
-              <thead><tr><th>التاريخ</th><th>الأسرة</th><th>الهوية</th><th>المخيم</th><th>المشروع</th><th>النوع</th><th>الإثبات</th><th>المندوب</th></tr></thead>
+              <thead><tr><th>التاريخ</th><th>الأسرة</th><th>الهوية</th><th>المخيم</th><th>المشروع</th><th>النوع</th><th>المندوب</th></tr></thead>
               <tbody>
                 {d.rows.map((r) => (
                   <tr key={r.id}>
                     <td className="muted">{dateAr(r.at)}<small className="sub">{timeAr(r.at)}</small></td>
                     <td>{r.family ? <Link to={`/households/${r.family.id}`}><b>{r.family.headName}</b></Link> : <span className="muted">أسرة محذوفة</span>}{r.family && <small className="sub mono">{r.family.code}{r.family.section ? ` · ${r.family.section}` : ''}</small>}</td>
-                    <td className="mono">{r.family?.nationalId ?? '—'}</td><td>{r.camp}</td><td>{r.project}</td><td><Pill tone="sky">{r.aid}</Pill></td><td>{METHOD[r.method] ?? r.method}</td><td>{r.agent ?? '—'}</td>
+                    <td className="mono">{r.family?.nationalId ?? '—'}</td><td>{r.camp}</td><td>{r.project}</td><td><Pill tone="sky">{r.aid}</Pill></td><td>{r.agent ?? '—'}</td>
                   </tr>
                 ))}
                 {!d.rows.length && <tr><td colSpan={8}><div className="empty">لا عمليات تسليم تطابق الفلاتر.</div></td></tr>}

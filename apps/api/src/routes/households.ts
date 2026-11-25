@@ -1,4 +1,4 @@
-import { AGE_GROUPS, ageOf, can, isLiving, LEVEL_RANGE, LEVELS, pointInPolygon, ROLE_LABEL, vulnerability } from '@iwaa/shared';
+import { aidName, AGE_GROUPS, ageOf, can, isLiving, LEVEL_RANGE, LEVELS, pointInPolygon, ROLE_LABEL, vulnerability } from '@iwaa/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
@@ -7,6 +7,7 @@ import { allow, campScope, scopedCampIds, type SessionUser } from '../lib/auth.t
 import { HttpError, notFound } from '../lib/errors.ts';
 import { campMonitors, sectionAt } from '../services/geo.ts';
 import { campStaff, notify } from '../services/notify.ts';
+import { addSheet, newWorkbook, sendWorkbook } from '../services/excel.ts';
 import { photoUrl } from '../lib/photos.ts';
 import { findByCodeOrId, placeInCamp, polygamyOf, saveHousehold } from '../services/households.ts';
 
@@ -186,6 +187,28 @@ householdsRouter.get('/:id', async (req, res) => {
     deliveries: h.deliveries.map((d) => ({ id: d.id, at: d.deliveredAt, method: d.method, project: d.project.name, aidType: d.project.aidType, unit: d.project.unit, donor: d.project.donor.name })),
     openProjects,
   });
+});
+
+/** What this family received, as an Excel file: a summary sheet and one row per aid delivery. */
+householdsRouter.get('/:id/aid.xlsx', async (req, res) => {
+  const camps = await scopedCampIds(req.user!);
+  const h = await prisma.household.findFirst({
+    where: { id: Number(req.params.id), campId: { in: camps }, OR: [{ deletedAt: null }, { deletedAt: { not: null } }] },
+    include: { camp: { select: { name: true } }, deliveries: { orderBy: { deliveredAt: 'desc' }, include: { project: { include: { donor: true } }, camp: { select: { name: true } }, agent: { select: { name: true } } } } },
+  });
+  if (!h) throw notFound('هذه الأسرة غير موجودة أو خارج نطاق صلاحياتك.');
+  const wb = newWorkbook();
+  const fmt = (d: Date) => new Date(d).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' });
+  addSheet(wb, 'الأسرة', [{ header: 'البند', key: 'k', width: 26 }, { header: 'القيمة', key: 'v', width: 34 }], [
+    { k: 'رقم الأسرة', v: h.code }, { k: 'رب الأسرة', v: h.headName }, { k: 'رقم الهوية', v: h.headNationalId }, { k: 'الجوال', v: h.phone }, { k: 'المخيم', v: h.camp.name },
+    { k: 'عدد الأفراد', v: h.size }, { k: 'عدد المساعدات المستلمة', v: h.deliveries.length }, { k: 'آخر استلام', v: h.lastAidAt ? fmt(h.lastAidAt) : 'لم تستلم بعد' }, { k: 'تاريخ التصدير', v: fmt(new Date()) },
+  ], `سجل مساعدات أسرة ${h.headName}`);
+  addSheet(wb, 'المساعدات المستلمة', [
+    { header: '#', key: 'n', width: 6 }, { header: 'المشروع', key: 'project', width: 34 }, { header: 'نوع المساعدة', key: 'aid', width: 16 }, { header: 'الوحدة', key: 'unit', width: 12 }, { header: 'الجهة المانحة', key: 'donor', width: 24 },
+    { header: 'المخيم', key: 'camp', width: 20 }, { header: 'تاريخ الاستلام', key: 'at', width: 20 }, { header: 'سلّمها', key: 'agent', width: 20 },
+  ], h.deliveries.map((d, i) => ({ n: i + 1, project: d.project.name, aid: aidName(d.project.aidType, d.project.aidLabel), unit: d.project.unit, donor: d.project.donor.name, camp: d.camp.name, at: fmt(d.deliveredAt), agent: d.agent?.name ?? '—' })), 'المساعدات التي استلمتها الأسرة');
+  await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'household.aid-export', entity: 'household', entityId: h.id } });
+  await sendWorkbook(res, wb, `مساعدات-${h.code}.xlsx`);
 });
 
 // ───────────── Trash, restore, transfer, life story ─────────────

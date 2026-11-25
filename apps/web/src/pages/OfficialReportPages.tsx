@@ -15,7 +15,6 @@ type Snap =
   | { kind: 'PROJECT'; generatedAt: string; project: { id: number; name: string; donor: string; aid: string; unit: string; stage: ProjectStage; startsAt: string; endsAt: string; note: string | null }; totals: { quota: number; delivered: number; pct: number; remaining: number; families: number; persons: number; camps: number }; camps: Camp[]; beneficiaries: { families: number; persons: number; femaleHeaded: number; disabled: number; orphans: number; pregnant: number; chronic: number; levels: Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', number> }; timeline: { weekStart: string; count: number }[]; methods: Record<string, number>; firstDeliveryAt: string | null; lastDeliveryAt: string | null }
   | { kind: 'PERIOD'; generatedAt: string; period: { from: string | null; to: string | null }; camps: { id: number; name: string }[]; totals: { projects: number; quota: number; delivered: number; pct: number; families: number; active: number }; byAid: { name: string; projects: number; quota: number; delivered: number }[]; byDonor: { name: string; projects: number; quota: number; delivered: number }[]; projects: { name: string; donor: string; aid: string; unit: string; stage: ProjectStage; startsAt: string; endsAt: string; quota: number; delivered: number; pct: number }[] };
 type Full = { id: number; code: string; verifyKey: string; kind: 'PROJECT' | 'PERIOD'; title: string; notes: string | null; issuedAt: string; revoked: boolean; by: { name: string; role: string } | null; snapshot: Snap };
-const METHOD: Record<string, string> = { QR: 'مسح رمز QR', SMS: 'رمز SMS', SIGNATURE: 'توقيع المستلم', PAPER: 'كشف ورقي سابق' };
 const LEVEL: Record<string, string> = { CRITICAL: 'حرجة', HIGH: 'مرتفعة', MEDIUM: 'متوسطة', LOW: 'منخفضة' };
 
 /** Issue an official, numbered report (one project, or a period across all aid) and see the ones already issued. */
@@ -149,10 +148,6 @@ export function OfficialReportPrint() {
               <div>
                 <h2>الجدول الزمني للتسليم</h2>
                 <table className="or-t"><tbody>{s.timeline.map((t) => <tr key={t.weekStart}><td>أسبوع {dateAr(t.weekStart)}</td><td>{N(t.count)}</td></tr>)}{!s.timeline.length && <tr><td colSpan={2}>لا تسليمات.</td></tr>}</tbody></table>
-              </div>
-              <div>
-                <h2>طريقة إثبات الاستلام</h2>
-                <table className="or-t"><tbody>{Object.entries(s.methods).map(([m, c]) => <tr key={m}><td>{METHOD[m] ?? m}</td><td>{N(c)} ({s.totals.delivered ? Math.round((c / s.totals.delivered) * 100) : 0}%)</td></tr>)}</tbody></table>
               </div>
             </div>
           </>

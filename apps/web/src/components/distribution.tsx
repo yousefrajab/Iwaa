@@ -261,7 +261,6 @@ function Notices({ projectId, campId, done }: { projectId: number; campId: numbe
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ['aid', projectId, 'notices', campId], queryFn: () => get<{ notices: Notice[] }>(`/projects/${projectId}/notices?camp=${campId}`) });
   const [onlyNew, setOnlyNew] = useState(true);
-  const auto = useMutation({ mutationFn: () => post<{ total: number; sent: number; dry: number; failed: number; skipped: number; provider: { live: boolean } }>('/messages/notices', { projectId, campId, onlyNew }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['aid', projectId, 'notices', campId] }); done(); } });
   const mark = useMutation({ mutationFn: (ids: number[]) => post(`/projects/${projectId}/notices/sent`, { ids }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['aid', projectId, 'notices', campId] }); done(); } });
   const list = (q.data?.notices ?? []).filter((n) => !onlyNew || !n.notifiedAt);
   const open = (n: Notice, via: 'wa' | 'sms') => { window.open(via === 'wa' ? n.whatsapp! : n.sms, '_blank'); mark.mutate([n.id]); };
@@ -271,12 +270,9 @@ function Notices({ projectId, campId, done }: { projectId: number; campId: numbe
       <p className="muted">اضغط واتساب أو SMS لكل أسرة فتُفتح الرسالة جاهزة على جهازك وتُعلَّم «أُبلغت». للإرسال الجماعي عبر بوابة رسائل، نزّل ملف الرسائل.</p>
       <div className="row-tools">
         <label className="check"><input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} /> غير المبلَّغة فقط</label>
-        <button className="btn pri sm" disabled={auto.isPending || !list.length} onClick={() => { if (confirm(`إرسال ${list.length} رسالة تلقائيًا؟ تصل كل أسرة بأفضل وسيلة متاحة لها (تيليجرام ثم رسالة نصية).`)) auto.mutate(); }}><Send size={14} /> {auto.isPending ? 'جارٍ الإرسال…' : `إرسال تلقائي للكل (${list.length})`}</button>
         <button className="btn sm" onClick={() => void download(`/projects/${projectId}/notices.xlsx?camp=${campId}`)}>ملف رسائل SMS (Excel)</button>
         {!!list.length && <button className="btn sm" onClick={() => { if (confirm(`تعليم ${list.length} أسرة كمُبلَّغة؟`)) mark.mutate(list.map((n) => n.id)); }}><Send size={14} /> تعليم الكل كمُبلَّغ</button>}
       </div>
-      {auto.isSuccess && <div className="signup-ok" role="status">{auto.data.provider.live ? `أُرسلت ${N(auto.data.sent)} رسالة` : `وضع تجريبي: سُجّلت ${N(auto.data.dry)} رسالة ولم تُرسل فعليًا (المزوّد غير مضبوط)`}{auto.data.failed ? ` · فشل ${N(auto.data.failed)}` : ''}{auto.data.skipped ? ` · تُجوهل ${N(auto.data.skipped)} (طلبوا عدم الإرسال)` : ''} — التفاصيل في «سجل الرسائل».</div>}
-      {auto.isError && <div className="err-line">{(auto.error as Error).message}</div>}
       {q.data && list[0] && <div className="notice-sample"><small>نص الرسالة:</small><p>{list[0].text}</p></div>}
       <div className="notice-list">
         {list.slice(0, 60).map((n) => (

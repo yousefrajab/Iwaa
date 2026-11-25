@@ -5,7 +5,6 @@ import { z } from 'zod';
 import { prisma } from '../db.ts';
 import { allow, hashPassword, scopedCampIds } from '../lib/auth.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
-import { sendToFamily } from '../services/messaging.ts';
 import { botUsername, esc, tgBroadcast, tgEnabled, tgSend } from '../services/telegram.ts';
 
 /** The camp's notice board for families, the families' messages, and linking a family's Telegram in person. */
@@ -25,7 +24,7 @@ boardRouter.get('/posts', allow('posts.view'), async (req, res) => {
   const linked = await prisma.household.groupBy({ by: ['campId'], where: { campId: { in: camps }, telegramChatId: { not: null } }, _count: true });
   const sections = await prisma.campSection.findMany({ where: { campId: { in: camps } }, select: { id: true, name: true, campId: true } });
   res.json({
-    canWrite: can(req.user!.role, 'posts.write'), canManage: can(req.user!.role, 'posts.manage'), canSms: can(req.user!.role, 'messages.send'), me: req.user!.id, telegram: tgEnabled,
+    canWrite: can(req.user!.role, 'posts.write'), canManage: can(req.user!.role, 'posts.manage'), me: req.user!.id, telegram: tgEnabled,
     camps: (await prisma.camp.findMany({ where: { id: { in: camps } }, select: { id: true, name: true }, orderBy: { id: 'asc' } })).map((c) => ({ ...c, linked: linked.find((l) => l.campId === c.id)?._count ?? 0 })),
     sections,
     posts: rows.map((p) => ({ id: p.id, campId: p.campId, camp: p.camp.name, sectionId: p.sectionId, title: p.title, body: p.body, urgent: p.urgent, pinned: p.pinned, at: p.createdAt, author: p.author.name, authorId: p.authorId, role: p.author.role })),
@@ -33,23 +32,13 @@ boardRouter.get('/posts', allow('posts.view'), async (req, res) => {
 });
 
 boardRouter.post('/posts', allow('posts.write'), async (req, res) => {
-  const b = z.object({ campId: z.number().int(), sectionId: z.number().int().nullish(), title: z.string().trim().min(3, 'اكتب عنوانًا').max(120), body: z.string().trim().min(3, 'اكتب النص').max(2000), urgent: z.boolean().default(false), sms: z.boolean().default(false) }).parse(req.body);
-  if (b.sms && !can(req.user!.role, 'messages.send')) throw new HttpError(403, 'إرسال الرسائل النصية ليس من صلاحياتك.');
+  const b = z.object({ campId: z.number().int(), sectionId: z.number().int().nullish(), title: z.string().trim().min(3, 'اكتب عنوانًا').max(120), body: z.string().trim().min(3, 'اكتب النص').max(2000), urgent: z.boolean().default(false) }).parse(req.body);
   if (!(await scopedCampIds(req.user!)).includes(b.campId)) throw new HttpError(403, 'هذا المخيم خارج نطاقك.');
   if (b.sectionId && !(await prisma.campSection.findFirst({ where: { id: b.sectionId, campId: b.campId } }))) throw new HttpError(422, 'القاطع ليس من هذا المخيم.');
   const p = await prisma.campPost.create({ data: { campId: b.campId, sectionId: b.sectionId ?? null, authorId: req.user!.id, title: b.title, body: b.body, urgent: b.urgent } });
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'post.create', entity: 'camp', entityId: b.campId, data: { id: p.id } } });
   const sent = await tgBroadcast(b.campId, `${b.urgent ? '🚨 <b>عاجل</b>\n' : '📢 '}<b>${esc(b.title)}</b>\n\n${esc(b.body)}\n\n— ${esc(req.user!.name)}`, b.sectionId);
-  // Optionally also by SMS, to the families that are not on Telegram (so everyone is reached).
-  let smsSent = 0, smsDry = 0;
-  if (b.sms) {
-    const fam = await prisma.household.findMany({ where: { campId: b.campId, telegramChatId: null, messagingOptOut: false, ...(b.sectionId ? { sectionId: b.sectionId } : {}) }, select: { id: true, phone: true }, take: 1500 });
-    for (const h of fam.filter((x) => /^0\d{9}$/.test(x.phone))) {
-      const r = await sendToFamily(h.id, `${b.urgent ? 'عاجل: ' : ''}${b.title}\n${b.body}`.slice(0, 600), { kind: 'POST', userId: req.user!.id, prefer: 'SMS' });
-      if (r.status === 'SENT') smsSent++; else if (r.status === 'DRY') smsDry++;
-    }
-  }
-  res.status(201).json({ id: p.id, telegramSent: sent, smsSent, smsDry });
+  res.status(201).json({ id: p.id, telegramSent: sent });
 });
 
 boardRouter.patch('/posts/:id', allow('posts.manage'), async (req, res) => {
@@ -103,8 +92,7 @@ async function household(req: import('express').Request) {
 boardRouter.get('/portal/:hid', allow('portal.manage'), async (req, res) => {
   const h = await household(req);
   const x = await prisma.household.findUniqueOrThrow({ where: { id: h.id }, select: { portalHash: true, portalActivatedAt: true, portalMustChange: true } });
-  const oo = await prisma.household.findUnique({ where: { id: h.id }, select: { messagingOptOut: true } });
-  res.json({ optOut: !!oo?.messagingOptOut, active: !!x.portalHash, mustChange: x.portalMustChange, activatedAt: x.portalActivatedAt, linked: !!h.telegramChatId, linkedAt: h.telegramLinkedAt, locked: h.portalLocked, botReady: tgEnabled, bot: botUsername() });
+  res.json({ active: !!x.portalHash, mustChange: x.portalMustChange, activatedAt: x.portalActivatedAt, linked: !!h.telegramChatId, linkedAt: h.telegramLinkedAt, locked: h.portalLocked, botReady: tgEnabled, bot: botUsername() });
 });
 
 /** Activates (or resets) the family's portal: a one-time PIN, shown once, that the family replaces at first sign-in. */
@@ -156,14 +144,6 @@ boardRouter.patch('/portal/:hid', allow('portal.manage'), async (req, res) => {
   const h = await household(req);
   await prisma.household.update({ where: { id: h.id }, data: { portalLocked: locked } });
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: locked ? 'portal.lock' : 'portal.unlock', entity: 'household', entityId: h.id } });
-  res.json({ ok: true });
-});
-
-boardRouter.patch('/portal/:hid/optout', allow('portal.manage'), async (req, res) => {
-  const { optOut } = z.object({ optOut: z.boolean() }).parse(req.body);
-  const h = await household(req);
-  await prisma.household.update({ where: { id: h.id }, data: { messagingOptOut: optOut } });
-  await prisma.auditLog.create({ data: { userId: req.user!.id, action: optOut ? 'message.optout' : 'message.optin', entity: 'household', entityId: h.id } });
   res.json({ ok: true });
 });
 

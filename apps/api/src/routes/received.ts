@@ -161,8 +161,8 @@ receivedRouter.get('/export', async (req, res) => {
   const rows = await shape(await prisma.delivery.findMany({ where, include: INCLUDE, orderBy: [{ deliveredAt: 'desc' }], take: 20000 }));
   addSheet(wb, 'سجل الاستلام', [
     { header: 'التاريخ', key: 'at', width: 18 }, { header: 'المخيم', key: 'camp', width: 22 }, { header: 'اسم رب الأسرة', key: 'name', width: 30 }, { header: 'رقم الهوية', key: 'nid', width: 14 }, { header: 'رمز الأسرة', key: 'code', width: 12 },
-    { header: 'المشروع', key: 'project', width: 30 }, { header: 'النوع', key: 'aid', width: 14 }, { header: 'طريقة الإثبات', key: 'method', width: 14 }, { header: 'المندوب', key: 'agent', width: 22 },
-  ], rows.map((r) => ({ at: r.at.toLocaleString('en-GB'), camp: r.camp, name: r.family?.headName ?? '(أسرة محذوفة)', nid: r.family?.nationalId ?? '', code: r.family?.code ?? '', project: r.project, aid: r.aid, method: r.method, agent: r.agent ?? '' })), 'سجل المستلمين');
+    { header: 'المشروع', key: 'project', width: 30 }, { header: 'النوع', key: 'aid', width: 14 }, { header: 'المندوب', key: 'agent', width: 22 },
+  ], rows.map((r) => ({ at: r.at.toLocaleString('en-GB'), camp: r.camp, name: r.family?.headName ?? '(أسرة محذوفة)', nid: r.family?.nationalId ?? '', code: r.family?.code ?? '', project: r.project, aid: r.aid, agent: r.agent ?? '' })), 'سجل المستلمين');
   await sendWorkbook(res, wb, `سجل-المستلمين-${date}.xlsx`);
 });
 

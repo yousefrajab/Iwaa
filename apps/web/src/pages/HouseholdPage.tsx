@@ -1,17 +1,17 @@
 import { AID_LABEL, can, lifeLabel, maritalLabel, type AidType } from '@iwaa/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Baby, BadgeCheck, CircleAlert, Clock, HandHeart, MapPin, Pencil, PersonStanding, Printer, QrCode, Sparkles, Tent, UserRound, Users } from 'lucide-react';
+import { Baby, BadgeCheck, FileSpreadsheet, CircleAlert, Clock, HandHeart, MapPin, Pencil, PersonStanding, Printer, QrCode, Sparkles, Tent, UserRound, Users } from 'lucide-react';
 import { useSession } from '../lib/session';
 import { Link, useParams } from 'react-router';
 import { Gauge } from '../components/charts';
 import { PortalCard } from '../components/portal-card';
-import { MessageCard } from '../components/message-card';
 import { deletePhoto, PhotoEditor, putPhoto } from '../components/photo';
 import { LifeActions, LifeTimeline, StatusBanner } from '../components/household-life';
 import { QrCode as HouseholdQr } from '../components/qr';
 import { BaseMap, CampAreas, HouseholdDots } from '../components/maps';
 import { Avatar, Card, ErrorBox, Ico, LevelPill, Pill, Skeleton, type Tone } from '../components/ui';
 import { dateAr, get, N } from '../lib/api';
+import { download } from '../lib/download';
 import { flash } from '../lib/live';
 
 type Detail = {
@@ -25,7 +25,6 @@ type Detail = {
   polygamy: { husband: { name: string; nationalId: string; isThis: boolean }; isWife: boolean; others: { id: number; code: string; headName: string; size: number; camp: string; role: string }[]; hidden: number } | null;
 };
 const AID_TONE: Record<AidType, Tone> = { FOOD: 'pri', SHELTER: 'sky', WATER: 'teal', HYGIENE: 'violet', BABY: 'rose', CLOTHES: 'amber', CASH: 'violet' , OTHER: 'teal'};
-const METHOD: Record<string, string> = { QR: 'مسح QR', SMS: 'رمز SMS', SIGNATURE: 'توقيع', PAPER: 'كشف ورقي سابق' };
 
 export function HouseholdPage() {
   const { id } = useParams();
@@ -169,13 +168,13 @@ export function HouseholdPage() {
         </div>
       </Card>
 
-      <Card title="سجل المساعدات" hint={deliveries.length ? `${N(deliveries.length)} عملية تسليم موثّقة` : 'لم تستلم الأسرة أي مساعدة بعد'} Icon={Clock} tone="teal">
+      <Card title="سجل المساعدات" right={deliveries.length ? <button className="btn sm" onClick={() => void download(`/households/${h.id}/aid.xlsx`, 'aid.xlsx').catch((e: Error) => flash('warn', 'تعذّر التصدير', e.message))}><FileSpreadsheet size={14} /> تصدير Excel</button> : undefined} hint={deliveries.length ? `${N(deliveries.length)} عملية تسليم موثّقة` : 'لم تستلم الأسرة أي مساعدة بعد'} Icon={Clock} tone="teal">
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           {deliveries.map((d, i) => (
             <div key={d.id} style={{ display: 'grid', gridTemplateColumns: '40px 1fr auto', gap: 12, alignItems: 'start', position: 'relative', paddingBottom: 16 }}>
               {i < deliveries.length - 1 && <span style={{ position: 'absolute', right: 19, top: 40, bottom: 0, width: 2, background: 'var(--line)' }} />}
               <Ico Icon={HandHeart} tone={AID_TONE[d.aidType]} size={18} small />
-              <div><b style={{ display: 'block', fontSize: 13.5 }}>{d.project}</b><span className="muted" style={{ fontSize: 12 }}>{AID_LABEL[d.aidType]} · الممول: {d.donor} · إثبات: {METHOD[d.method as keyof typeof METHOD]}</span></div>
+              <div><b style={{ display: 'block', fontSize: 13.5 }}>{d.project}</b><span className="muted" style={{ fontSize: 12 }}>{AID_LABEL[d.aidType]} · الممول: {d.donor}</span></div>
               <time className="muted num" style={{ fontSize: 12 }}>{dateAr(d.at)}</time>
             </div>
           ))}
@@ -184,7 +183,6 @@ export function HouseholdPage() {
 
       <LifeTimeline id={h.id} />
 
-      {can(user?.role, 'messages.send') && !h.deletedAt && <MessageCard id={h.id} phone={h.phone} name={h.headName} />}
     </>
   );
 }

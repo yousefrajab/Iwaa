@@ -16,7 +16,6 @@ import { backupsRouter } from './routes/backups.ts';
 import { alertsRouter } from './routes/alerts.ts';
 import { aiRouter } from './routes/ai.ts';
 import { priorityRouter } from './routes/priority.ts';
-import { messagesRouter } from './routes/messages.ts';
 import { healthRouter } from './routes/health.ts';
 import { officialRouter } from './routes/official.ts';
 import { profileRouter } from './routes/profile.ts';
@@ -93,7 +92,6 @@ export function createApp() {
   api.use('/alerts', alertsRouter);
   api.use('/ai', aiRouter);
   api.use('/priority', priorityRouter);
-  api.use('/messages', messagesRouter);
   api.use('/camp-health', healthRouter);
   api.use('/official', officialRouter);
   api.use('/profile', profileRouter);

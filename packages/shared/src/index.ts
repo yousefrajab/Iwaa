@@ -65,8 +65,6 @@ export const PERMISSIONS = {
   'photos.write': ['PLATFORM_ADMIN', 'DATA_ADMIN', 'CAMP_MANAGER', 'FIELD_AGENT'],
   /** Uploading who received aid before the platform existed (paper lists), matched by ID number. */
   'history.import': ['PLATFORM_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER', 'DATA_ADMIN'],
-  /** Messaging a family (SMS / WhatsApp / Telegram) and seeing what was sent. */
-  'messages.send': ['PLATFORM_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER', 'DATA_ADMIN', 'CAMP_MONITOR'],
   /** Issuing official, numbered reports for donors and partners. */
   'reports.issue': ['PLATFORM_ADMIN', 'SUPERVISOR', 'CAMP_MANAGER', 'MONITOR', 'CAMP_MONITOR'],
   /** Camp health indicators (green / amber / red). */

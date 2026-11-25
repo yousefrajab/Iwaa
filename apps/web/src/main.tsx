@@ -13,7 +13,6 @@ import { AlertsPage } from './pages/AlertsPage';
 import { AssistantPage } from './pages/AssistantPage';
 import { PriorityPage } from './pages/PriorityPage';
 import { OfflinePage } from './pages/OfflinePage';
-import { OutboxPage } from './pages/OutboxPage';
 import { HealthPage } from './pages/HealthPage';
 import { OfficialReportPrint, OfficialReportsPage, VerifyPage } from './pages/OfficialReportPages';
 import { AidCampPage, AidReportsPage } from './pages/AidReportsPage';
@@ -95,7 +94,6 @@ const router = createBrowserRouter([
       { path: '/assistant', element: <AssistantPage /> },
       { path: '/priority', element: <PriorityPage /> },
       { path: '/offline', element: <OfflinePage /> },
-      { path: '/outbox', element: <OutboxPage /> },
       { path: '/health', element: <HealthPage /> },
       { path: '/official-reports', element: <OfficialReportsPage /> },
       { path: '/profile/:id', element: <ProfilePage /> },

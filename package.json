@@ -12,7 +12,8 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:setup": "npm run db:push -w @iwaa/api && npm run db:seed -w @iwaa/api",
-    "dev:phone": "npm run dev:phone --workspace=web"
+    "dev:phone": "npm run dev:phone --workspace=web",
+    "share": "node scripts/share.mjs"
   },
   "engines": {
     "node": ">=22"
