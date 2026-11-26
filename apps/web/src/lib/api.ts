@@ -34,3 +34,4 @@ export function ago(d: string | Date | null) {
   return days === 1 ? 'أمس' : `قبل ${days} يومًا`;
 }
 export const daysSince = (d: string | null) => (d ? Math.floor((Date.now() - new Date(d).getTime()) / 86400000) : Infinity);
+export const patch = <T,>(path: string, body?: unknown) => call<T>('PATCH', path, body ?? {});

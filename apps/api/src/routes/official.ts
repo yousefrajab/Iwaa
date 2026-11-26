@@ -4,7 +4,7 @@ import { prisma } from '../db.ts';
 import { allow, scopedCampIds } from '../lib/auth.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
 import { addSheet, newWorkbook, sendWorkbook } from '../services/excel.ts';
-import { newKey, nextCode, periodSnapshot, projectSnapshot, scopedProjects } from '../services/official.ts';
+import { activitiesSnapshot, newKey, nextCode, periodSnapshot, projectSnapshot, scopedProjects } from '../services/official.ts';
 
 /** Official reports: numbered, frozen at the moment of issue, printable with signatures, and verifiable online by their code. */
 export const officialRouter = Router();
@@ -14,6 +14,8 @@ const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional();
 const body = z.object({
   kind: z.enum(['PROJECT', 'PERIOD']), projectId: z.number().int().optional(), campId: z.number().int().optional(),
   from: date, to: date, aid: z.string().max(10).optional(), title: z.string().trim().min(4, 'اكتب عنوان التقرير').max(200).optional(), notes: z.string().trim().max(1500).optional(),
+  /** Add the camps' documented activities (with photo references) for the report's period. */
+  includeActivities: z.boolean().optional(),
 });
 const overlaps = (ids: unknown, scope: number[]) => Array.isArray(ids) && ids.some((i) => scope.includes(Number(i)));
 
@@ -34,6 +36,13 @@ officialRouter.post('/', async (req, res) => {
     snapshot = await periodSnapshot(camps, b.from, b.to, b.aid);
     if (!snapshot.totals.projects) throw new HttpError(422, 'لا مشاريع ضمن هذه الفترة والنطاق.');
     title ??= `تقرير المساعدات${b.from || b.to ? ` — ${b.from ?? '…'} إلى ${b.to ?? '…'}` : ''}`;
+  }
+  // Activities in the report's period: a project's delivery window, or the chosen dates.
+  if (b.includeActivities !== false) {
+    const s = snapshot as Record<string, unknown> & { kind: string; firstDeliveryAt?: unknown; lastDeliveryAt?: unknown };
+    const iso = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : null);
+    const acts = b.kind === 'PROJECT' ? (s.firstDeliveryAt ? await activitiesSnapshot(camps, iso(s.firstDeliveryAt), iso(s.lastDeliveryAt)) : null) : await activitiesSnapshot(camps, b.from, b.to);
+    if (acts && acts.total > 0) (snapshot as Record<string, unknown>).activities = acts;
   }
   let created;
   for (let i = 0; i < 3 && !created; i++) {
@@ -84,8 +93,10 @@ officialRouter.get('/:id/export', async (req, res) => {
       { k: 'أسر تعيلها نساء', v: s.beneficiaries.femaleHeaded }, { k: 'أسر فيها ذوو إعاقة', v: s.beneficiaries.disabled }, { k: 'أسر فيها أيتام', v: s.beneficiaries.orphans }, { k: 'أسر فيها حوامل', v: s.beneficiaries.pregnant },
     ], r.title);
     addSheet(wb, 'حسب المخيم', [{ header: 'المخيم', key: 'name', width: 26 }, { header: 'الحصة', key: 'quota', width: 10 }, { header: 'المسلَّم', key: 'delivered', width: 10 }, { header: 'أسر', key: 'families', width: 10 }, { header: 'الإنجاز %', key: 'pct', width: 10 }], s.camps);
+    if (s.activities?.items?.length) addSheet(wb, 'الأنشطة', [{ header: 'التاريخ', key: 'heldOn', width: 14 }, { header: 'المخيم', key: 'camp', width: 22 }, { header: 'النوع', key: 'kind', width: 16 }, { header: 'النشاط', key: 'title', width: 40 }, { header: 'المشاركون', key: 'participants', width: 12 }, { header: 'الصور', key: 'photoCount', width: 10 }], s.activities.items);
     addSheet(wb, 'الجدول الزمني', [{ header: 'بداية الأسبوع', key: 'weekStart', width: 16 }, { header: 'عدد التسليمات', key: 'count', width: 14 }], s.timeline.map((t: any) => ({ weekStart: String(t.weekStart).slice(0, 10), count: t.count })));
   } else {
+    if (s.activities?.items?.length) addSheet(wb, 'الأنشطة', [{ header: 'التاريخ', key: 'heldOn', width: 14 }, { header: 'المخيم', key: 'camp', width: 22 }, { header: 'النوع', key: 'kind', width: 16 }, { header: 'النشاط', key: 'title', width: 40 }, { header: 'المشاركون', key: 'participants', width: 12 }, { header: 'الصور', key: 'photoCount', width: 10 }], s.activities.items);
     addSheet(wb, 'المشاريع', [{ header: 'المشروع', key: 'name', width: 34 }, { header: 'الجهة المانحة', key: 'donor', width: 22 }, { header: 'النوع', key: 'aid', width: 14 }, { header: 'الحصة', key: 'quota', width: 10 }, { header: 'المسلَّم', key: 'delivered', width: 10 }, { header: 'الإنجاز %', key: 'pct', width: 10 }], s.projects, r.title);
     addSheet(wb, 'حسب الجهة المانحة', [{ header: 'الجهة', key: 'name', width: 28 }, { header: 'المشاريع', key: 'projects', width: 10 }, { header: 'الحصص', key: 'quota', width: 10 }, { header: 'المسلَّم', key: 'delivered', width: 10 }], s.byDonor);
   }

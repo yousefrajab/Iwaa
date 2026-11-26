@@ -45,6 +45,11 @@ export const PERMISSIONS = {
   'users.manage': ['PLATFORM_ADMIN'],
   // Camps: boundaries, sections and the people running them
   'camps.geo': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
+  /** Opening a new camp and editing its details (name, capacity, manager…). */
+  'camps.manage': ['PLATFORM_ADMIN'],
+  /** Camp activities (awareness, kids, health…) with photos and notes: everyone in scope sees them; the camp's own staff record them. */
+  'activities.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER', 'DATA_ADMIN', 'FIELD_AGENT'],
+  'activities.write': ['PLATFORM_ADMIN', 'CAMP_MANAGER', 'DATA_ADMIN', 'FIELD_AGENT'],
   'staff.view': ['PLATFORM_ADMIN', 'SUPERVISOR', 'MONITOR', 'CAMP_MONITOR', 'CAMP_MANAGER'],
   'staff.manage': ['PLATFORM_ADMIN', 'CAMP_MANAGER'],
   // Aid
@@ -176,6 +181,8 @@ export const LEVEL_RANGE: Record<Level, [number, number]> = { CRITICAL: [70, 100
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email('أدخل بريدًا صحيحًا'),
   password: z.string().min(1, 'أدخل كلمة المرور'),
+  /** Stay signed in on this device for 30 days instead of 12 hours. */
+  remember: z.boolean().optional(),
 });
 
 export const RELATIONS = ['رب الأسرة', 'زوج', 'زوجة', 'ابن', 'ابنة', 'أب رب الأسرة', 'أم رب الأسرة', 'أخ', 'أخت', 'حفيد', 'حفيدة', 'معال', 'قريب'] as const;
@@ -196,26 +203,45 @@ export function ageOf(m: { birthDate?: string | Date | null; birthYear: number }
 /** The household's age groups, as both systems in the field report them. */
 export const AGE_GROUPS = [['أقل من 6 سنوات', 0, 5], ['من 6 إلى 17', 6, 17], ['18 فأكثر', 18, 200]] as const;
 
-type FamilyMember = { name?: string; relation: string; sex: string; birthYear: number; birthDate?: string | Date | null; lifeStatus?: string | null; maritalStatus?: string | null; orphan?: boolean };
+type FamilyMember = { name?: string; relation: string; sex: string; birthYear: number; birthDate?: string | Date | null; lifeStatus?: string | null; maritalStatus?: string | null; orphan?: boolean ; nursing?: boolean };
 /**
- * Facts that follow from who has died, so data entry does not type them: the living partner of a
- * deceased spouse is widowed, and a child under 18 whose father or mother in the family has died is an
- * orphan. Divorced or separated partners keep their status. Returns the members with those fields set.
+ * Facts that follow from the family's own data, so data entry does not type them:
+ *  - the living partner of a deceased spouse is widowed (divorced or separated partners keep their status);
+ *  - a child under 18 is an orphan when the father has died or the mother is a widow (this is the only way a child is
+ *    an orphan: a mother who is divorced, or whose husband is away, does not make her children orphans);
+ *  - a mother is nursing when her child is 18 months old or younger (she is the head if a woman, otherwise the
+ *    family's only wife; with several wives in one family the mother of the infant is not known, so nobody is marked).
+ * Returns the members with those fields set.
  */
-export function deriveFamily<T extends FamilyMember>(members: T[]): T[] {
+export const NURSING_MONTHS = 18;
+export function deriveFamily<T extends FamilyMember>(members: T[], on = new Date()): T[] {
   const dead = (m?: FamilyMember) => !!m && m.lifeStatus === 'متوفى';
   const head = members.find((m) => m.relation === 'رب الأسرة');
   const partners = members.filter((m) => m.relation === 'زوج' || m.relation === 'زوجة');
-  const father = head?.sex === 'M' ? head : partners.find((p) => p.sex === 'M');
-  const mother = head?.sex === 'F' ? head : partners.find((p) => p.sex === 'F');
-  return members.map((m) => {
+  // Widowhood first (the orphan rule reads the mother's final status).
+  const step = members.map((m) => {
     const out = { ...m };
     if (!dead(m) && !['مطلق', 'منفصل'].includes(m.maritalStatus ?? '')) {
       const spouses = m === head ? partners : m.relation === 'زوج' || m.relation === 'زوجة' ? [head] : [];
       if (spouses.some((s) => dead(s))) out.maritalStatus = 'أرمل';
     }
-    if ((m.relation === 'ابن' || m.relation === 'ابنة') && ageOf(m) < 18 && (dead(father) || dead(mother))) out.orphan = true;
     return out;
+  });
+  const hd = step.find((m) => m.relation === 'رب الأسرة');
+  const pt = step.filter((m) => m.relation === 'زوج' || m.relation === 'زوجة');
+  const father = hd?.sex === 'M' ? hd : pt.find((p) => p.sex === 'M');
+  const mother = hd?.sex === 'F' ? hd : pt.find((p) => p.sex === 'F');
+  const widowMother = !!mother && !dead(mother) && mother.maritalStatus === 'أرمل';
+  const wives = pt.filter((p) => p.sex === 'F');
+  const mothers = hd?.sex === 'F' ? [hd] : wives.length === 1 ? wives : [];
+  // An infant is a child born within the last NURSING_MONTHS months (18 months to the day).
+  const cutoff = new Date(on); cutoff.setMonth(cutoff.getMonth() - NURSING_MONTHS);
+  const isInfant = (m: FamilyMember) => { if (!m.birthDate) return false; const bd = new Date(m.birthDate); return bd >= cutoff && bd <= on; };
+  const hasInfant = step.some((m) => (m.relation === 'ابن' || m.relation === 'ابنة') && !dead(m) && isInfant(m));
+  return step.map((m) => {
+    if ((m.relation === 'ابن' || m.relation === 'ابنة') && ageOf(m, on) < 18 && (dead(father) || widowMother)) m.orphan = true;
+    m.nursing = hasInfant && mothers.includes(m) && !dead(m);
+    return m;
   });
 }
 
@@ -223,11 +249,14 @@ export type Issue = { text: string; member: number | null };
 const who = (m: { name?: string }, i: number) => (m.name?.trim() ? `«${m.name.trim()}»` : `الفرد ${i + 1}`);
 
 /** What a household's record still lacks, person by person (member = index in the list, null = the family itself). */
-export function missingIssues(h: { phone?: string | null; members: (FamilyMember & { nationalId?: string | null })[] }): Issue[] {
+export function missingIssues(h: { phone?: string | null; husbandNationalId?: string | null; members: (FamilyMember & { nationalId?: string | null })[] }): Issue[] {
   const out: Issue[] = [];
   if (!h.phone) out.push({ text: 'رقم الجوال', member: null });
   const head = h.members.findIndex((m) => m.relation === 'رب الأسرة');
   if (head < 0 || !h.members[head]!.maritalStatus || h.members[head]!.maritalStatus === 'غير معروف') out.push({ text: 'الحالة الاجتماعية لرب الأسرة', member: head < 0 ? null : head });
+  // A wife registered as the head of her own household in a polygamous marriage: the husband is named on her record.
+  const hm = head >= 0 ? h.members[head]! : undefined;
+  if (hm && hm.sex === 'F' && hm.maritalStatus === 'متعدد الزوجات' && !h.husbandNationalId && !h.members.some((m) => m.relation === 'زوج')) out.push({ text: 'بيانات الزوج (الاسم والهوية) لأسرة ضمن تعدد الزوجات', member: null });
   h.members.forEach((m, i) => {
     // Every living person has an ID number — children and infants included.
     if (isLiving(m) && !m.nationalId) out.push({ text: `رقم الهوية ${ageOf(m) < 16 ? 'للطفل ' : ''}${who(m, i)}`, member: i });
@@ -263,6 +292,7 @@ export const REGISTRY = [
   { key: 'orphans', label: 'الأيتام', level: 'person', hint: 'أطفال فقدوا أحد الوالدين أو كليهما' },
   { key: 'divorced', label: 'المطلقات', level: 'person', hint: 'نساء مطلقات أو منفصلات' },
   { key: 'pregnant', label: 'الحوامل', level: 'person', hint: 'نساء حوامل' },
+  { key: 'nursing', label: 'المرضعات', level: 'person', hint: 'أمهات لأطفال عمرهم 18 شهرًا فأقل (تلقائيًا)' },
   { key: 'femaleHeaded', label: 'أسر تعيلها نساء', level: 'household', hint: 'رب الأسرة امرأة' },
   { key: 'missing', label: 'المفقودون والأسرى', level: 'person', hint: 'أفراد مفقودون أو أسرى' },
   { key: 'incomplete', label: 'بيانات ناقصة', level: 'household', hint: 'أسر تحتاج استكمال بياناتها' },
@@ -307,6 +337,8 @@ export const householdSchema = z.object({
   shelterUnit: z.string().trim().max(40).nullish().transform((v) => v || null),
   latitude: z.number().optional(),
   longitude: z.number().optional(),
+  /** Declared section (from an import): used until the tent is placed on the map. */
+  sectionId: z.number().int().positive().nullish(),
   members: z.array(memberSchema).min(1, 'أضف رب الأسرة على الأقل').max(30),
   /** Lives in the camp's tents, or registered with the camp while living outside it (then: why / what role). */
   residesInCamp: z.boolean().default(true),
@@ -400,6 +432,35 @@ export function distanceM(a: [number, number], b: [number, number]) {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+/** How far a tent may stand outside the camp's drawn outline and still count as in the camp (m): tents at the edge are normal. */
+export const OUTSIDE_TOLERANCE_M = 30;
+/** Shortest distance in metres from a [lat, lng] point to a polygon's outer ring (0 when inside). */
+export function distanceToPolygonM(p: [number, number], poly: { coordinates: LngLat[][] } | null | undefined) {
+  const ring = poly?.coordinates?.[0];
+  if (!ring || ring.length < 4) return Infinity;
+  if (pointInPolygon(p, poly)) return 0;
+  const ky = 110540, kx = 111320 * Math.cos((p[0] * Math.PI) / 180);
+  let best = Infinity;
+  for (let i = 0; i < ring.length - 1; i++) {
+    const ax = (ring[i]![0] - p[1]) * kx, ay = (ring[i]![1] - p[0]) * ky, bx = (ring[i + 1]![0] - p[1]) * kx, by = (ring[i + 1]![1] - p[0]) * ky;
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2)) : 0;
+    best = Math.min(best, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return best;
+}
+/** A random [lat, lng] point inside a GeoJSON polygon (null when it has no area). */
+export function randomPointInPolygon(poly: { coordinates: LngLat[][] } | null | undefined, tries = 400): [number, number] | null {
+  const ring = poly?.coordinates?.[0];
+  if (!ring || ring.length < 4) return null;
+  const lngs = ring.map((q) => q[0]), lats = ring.map((q) => q[1]);
+  const [x0, x1, y0, y1] = [Math.min(...lngs), Math.max(...lngs), Math.min(...lats), Math.max(...lats)];
+  for (let i = 0; i < tries; i++) {
+    const pt: [number, number] = [y0 + Math.random() * (y1 - y0), x0 + Math.random() * (x1 - x0)];
+    if (pointInPolygon(pt, poly)) return pt;
+  }
+  return null;
+}
 /** Whether a [lat, lng] point lies inside a GeoJSON polygon's outer ring. */
 export function pointInPolygon(p: [number, number], poly: { coordinates: LngLat[][] } | null | undefined) {
   const ring = poly?.coordinates?.[0];
@@ -452,6 +513,30 @@ export const toPolygon = (points: [number, number][]) => ({ type: 'Polygon' as c
 export const polygonSchema = z.object({
   type: z.literal('Polygon'),
   coordinates: z.array(z.array(z.tuple([z.number().min(-180).max(180), z.number().min(-90).max(90)])).min(4).max(5000)).min(1).max(1),
+});
+export const ACTIVITY_KINDS = ['توعية', 'ترفيه أطفال', 'تعليم', 'صحي', 'نظافة وصيانة', 'توزيع', 'اجتماع', 'زيارة', 'أخرى'] as const;
+export const activitySchema = z.object({
+  campId: z.coerce.number().int().positive('اختر المخيم'),
+  kind: z.enum(ACTIVITY_KINDS, 'اختر نوع النشاط'),
+  title: z.string().trim().min(3, 'اكتب عنوان النشاط').max(160),
+  heldOn: z.coerce.date('اكتب تاريخ النشاط').max(new Date(Date.now() + 86400000), 'تاريخ النشاط في المستقبل'),
+  participants: z.preprocess((v) => (v === '' || v == null ? null : v), z.coerce.number().int().min(0).max(100000).nullable()).default(null),
+  notes: z.string().trim().max(2000).nullish().transform((v) => v || null),
+});
+
+/** A camp's details; its outline is drawn afterwards on the map. */
+export const campSchema = z.object({
+  name: z.string().trim().min(3, 'اكتب اسم المخيم').max(120),
+  type: z.enum(CAMP_TYPES),
+  region: z.string().trim().min(2, 'اكتب المنطقة').max(80),
+  governorate: z.string().trim().min(2, 'اكتب المحافظة').max(80),
+  capacity: z.coerce.number().int().min(1, 'السعة 1 على الأقل').max(500000),
+  waterPoints: z.coerce.number().int().min(0).max(100000).default(0),
+  latrines: z.coerce.number().int().min(0).max(100000).default(0),
+  managerName: z.string().trim().max(80).default(''),
+  phone: z.string().trim().max(20).default(''),
+  latitude: z.coerce.number().min(-90).max(90),
+  longitude: z.coerce.number().min(-180).max(180),
 });
 export const sectionSchema = z.object({
   name: z.string().trim().min(1, 'اكتب اسم القاطع').max(20),

@@ -19,3 +19,10 @@ export const removePhoto = (kind: 'user' | 'person', id: number) => rm(file(kind
 
 /** The address the web app shows (the version makes browsers refetch after a change). */
 export const photoUrl = (kind: 'user' | 'person', id: number, at: Date | null | undefined) => (at ? `/api/v1/photos/${kind}/${id}?v=${at.getTime()}` : null);
+
+// ── Activity photos (documentation of what happens in a camp): one file per photo id ──
+const ACT_DIR = resolve(import.meta.dirname, '../../uploads/activities');
+const actFile = (id: number) => join(ACT_DIR, `${id}.img`);
+export async function saveActivityPhoto(id: number, data: Buffer) { await mkdir(ACT_DIR, { recursive: true }); await writeFile(actFile(id), data); }
+export const readActivityPhoto = (id: number) => readFile(actFile(id)).catch(() => null);
+export const removeActivityPhoto = (id: number) => rm(actFile(id), { force: true });

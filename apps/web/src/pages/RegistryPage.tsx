@@ -15,7 +15,7 @@ type List = { total: number; page: number; pages: number; columns: { label: stri
 const LOOK: Record<RegistryKey, [LucideIcon, Tone]> = {
   households: [House, 'pri'], people: [Users, 'sky'], children: [PersonStanding, 'teal'], infants: [Baby, 'teal'], elderly: [UserRound, 'violet'],
   injured: [Bandage, 'rose'], chronic: [HeartPulse, 'rose'], widows: [HeartCrack, 'amber'], orphans: [HandHeart, 'sky'], divorced: [UserMinus, 'amber'],
-  pregnant: [Baby, 'violet'], femaleHeaded: [UserRound, 'pri'], missing: [Search, 'amber'], incomplete: [FileUp, 'rose'],
+  pregnant: [Baby, 'violet'], nursing: [Baby, 'amber'], femaleHeaded: [UserRound, 'pri'], missing: [Search, 'amber'], incomplete: [FileUp, 'rose'],
 };
 
 type CampDetail = { camp: { name: string; latitude: number; longitude: number; boundary: GeoJSON.Polygon; capacity: number; persons: number; households: number; critical: number }; points: [number, number, number, number, string, string, number][] };

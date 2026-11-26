@@ -12,7 +12,7 @@ type Report = {
   range: { from: string; to: string }; scope: { camps: { id: number; name: string }[]; selected: number | null };
   kpis: { camps: number; households: number; persons: number; capacity: number; critical: number; deliveries: number; reached: number; withoutAid30: number };
   demographics: { band: string; sex: string; count: number }[];
-  needs: { disability: number; chronic: number; pregnant: number; orphan: number; infants: number; femaleHeaded: number; noIncome: number };
+  needs: { disability: number; chronic: number; pregnant: number; nursing: number; orphan: number; infants: number; femaleHeaded: number; noIncome: number };
   levels: { level: Level; label: string; count: number }[];
   histogram: { bucket: string; count: number }[];
   monthly: { month: string; deliveries: number; households: number }[];
@@ -80,7 +80,7 @@ export function ReportsPage() {
           </div>
 
           <div className="tiles">
-            {([[Accessibility, 'violet', 'أشخاص بإعاقة', r.needs.disability], [HeartPulse, 'rose', 'أمراض مزمنة', r.needs.chronic], [Baby, 'teal', 'رضّع دون سنتين', r.needs.infants], [Baby, 'amber', 'حوامل', r.needs.pregnant], [Users, 'sky', 'أيتام', r.needs.orphan], [Users, 'violet', 'أسر تعيلها نساء', r.needs.femaleHeaded]] as const).map(([I, t, l, v]) => (
+            {([[Accessibility, 'violet', 'أشخاص بإعاقة', r.needs.disability], [HeartPulse, 'rose', 'أمراض مزمنة', r.needs.chronic], [Baby, 'teal', 'رضّع دون سنتين', r.needs.infants], [Baby, 'amber', 'حوامل', r.needs.pregnant], [Baby, 'violet', 'مرضعات', r.needs.nursing], [Users, 'sky', 'أيتام', r.needs.orphan], [Users, 'violet', 'أسر تعيلها نساء', r.needs.femaleHeaded]] as const).map(([I, t, l, v]) => (
               <div className="tile" key={l}><Ico Icon={I} tone={t as Tone} size={20} /><div><span>{l}</span><b>{N(v)}</b></div></div>
             ))}
           </div>

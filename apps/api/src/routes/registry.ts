@@ -31,6 +31,7 @@ const personWhere: Record<string, Prisma.PersonWhereInput> = {
   orphans: { orphan: true },
   divorced: { sex: 'F', maritalStatus: { in: ['مطلق', 'منفصل'] } },
   pregnant: { pregnant: true },
+  nursing: { nursing: true },
 };
 const householdWhere: Record<string, Prisma.HouseholdWhereInput> = { households: {}, femaleHeaded: { femaleHeaded: true }, incomplete: { incomplete: true } };
 // Person lists count the living only, except the list of the missing and detained.
@@ -56,6 +57,7 @@ const P_ = {
   disability: { label: 'الإعاقة', width: 15, get: (p: P) => p.disability ?? '' },
   chronic: { label: 'المرض المزمن', width: 13, get: (p: P) => p.chronic ?? '' },
   pregnant: { label: 'حامل', width: 7, get: (p: P) => yes(p.pregnant), center: true },
+  nursing: { label: 'مرضعة', width: 7, get: (p: P) => yes(p.nursing), center: true },
   orphan: { label: 'يتيم', width: 7, get: (p: P) => yes(p.orphan), center: true },
   head: { label: 'رب الأسرة / ولي الأمر', width: 28, get: (p: P) => p.household.headName },
   phone: { label: 'جوال الأسرة', width: 13, get: (p: P) => p.household.phone, center: true },
@@ -103,6 +105,7 @@ const COLUMNS: Record<RegistryKey, Col<P>[] | Col<H>[]> = {
   orphans: [P_.name, P_.sex, P_.age, P_.by, P_.head, P_.rel, P_.phone, P_.unit, P_.code],
   divorced: [P_.name, P_.id, P_.age, P_.marital, P_.rel, P_.kids, P_.phone, P_.unit, P_.code],
   pregnant: [P_.name, P_.id, P_.age, P_.head, P_.phone, P_.unit, P_.code],
+  nursing: [P_.name, P_.id, P_.age, P_.head, P_.phone, P_.unit, P_.code],
 };
 
 /** The camp the request is about: data entry and camp staff always their own; admins pick one (or all). */

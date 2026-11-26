@@ -1,4 +1,4 @@
-import { aidName, AGE_GROUPS, ageOf, can, isLiving, LEVEL_RANGE, LEVELS, pointInPolygon, ROLE_LABEL, vulnerability } from '@iwaa/shared';
+import { aidName, AGE_GROUPS, ageOf, can, distanceToPolygonM, isLiving, LEVEL_RANGE, LEVELS, OUTSIDE_TOLERANCE_M, ROLE_LABEL, vulnerability } from '@iwaa/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
@@ -9,7 +9,8 @@ import { campMonitors, sectionAt } from '../services/geo.ts';
 import { campStaff, notify } from '../services/notify.ts';
 import { addSheet, newWorkbook, sendWorkbook } from '../services/excel.ts';
 import { photoUrl } from '../lib/photos.ts';
-import { findByCodeOrId, placeInCamp, polygamyOf, saveHousehold } from '../services/households.ts';
+import { findByCodeOrId, marriageView, placeInCamp, polygamyOf, saveHousehold } from '../services/households.ts';
+import { reseatApprox } from '../services/derived.ts';
 
 export const householdsRouter = Router();
 
@@ -21,6 +22,8 @@ const listQuery = z.object({
   outside: z.coerce.number().optional(),
   stale: z.coerce.number().optional(),
   incomplete: z.coerce.number().optional(),
+  /** Every matching family's id (for bulk actions) instead of a page of rows. */
+  idsOnly: z.coerce.number().optional(),
   page: z.coerce.number().int().min(1).default(1),
 });
 
@@ -43,6 +46,11 @@ householdsRouter.get('/', async (req, res) => {
       ? [{ headNationalId: { startsWith: term } }, { members: { some: { nationalId: { startsWith: term } } } }, { husbandNationalId: { startsWith: term } }]
       : [{ headName: { contains: term } }, { members: { some: { name: { contains: term } } } }, { code: { contains: term.toUpperCase() } }] }];
   }
+  if (q.idsOnly) {
+    const all = await prisma.household.findMany({ where, select: { id: true, campId: true }, orderBy: { id: 'asc' }, take: 5000 });
+    res.json({ ids: all.map((h) => h.id), campIds: [...new Set(all.map((h) => h.campId))] });
+    return;
+  }
   const size = 25;
   const [total, rows, counts] = await Promise.all([
     prisma.household.count({ where }),
@@ -57,27 +65,29 @@ householdsRouter.get('/', async (req, res) => {
       ...rows.filter((r) => r.husbandNationalId?.startsWith(q.q!)).map((r) => ({ householdId: r.id, name: r.husbandName ?? '', relation: 'الزوج (متعدد الزوجات)', nationalId: r.husbandNationalId })),
     ]
     : [];
+  // A full ID number that belongs to a polygamous marriage (the husband's or a wife's): the page shows the whole marriage.
+  const marriageSeed = q.q && /^\d{9}$/.test(q.q) ? rows.find((r) => r.polygamous)?.id ?? null : null;
   res.json({
-    total, page: q.page, pages: Math.max(1, Math.ceil(total / size)),
+    marriageSeed, total, page: q.page, pages: Math.max(1, Math.ceil(total / size)),
     levels: Object.fromEntries(LEVELS.map((l, i) => [l, counts[i]])),
-    households: rows.map((h) => ({ id: h.id, code: h.code, headName: h.headName, polygamous: h.polygamous, isWife: !!h.husbandNationalId, nationalId: maskId(h.headNationalId), camp: h.camp.name, size: h.size, vulnerability: h.vulnerability, femaleHeaded: h.femaleHeaded, lastAidAt: h.lastAidAt, verification: h.verification, incomplete: h.incomplete, residesInCamp: h.residesInCamp, matched: matched.find((m) => m.householdId === h.id) ? { name: matched.find((m) => m.householdId === h.id)!.name, relation: matched.find((m) => m.householdId === h.id)!.relation, nationalId: matched.find((m) => m.householdId === h.id)!.nationalId } : null })),
+    households: rows.map((h) => ({ id: h.id, campId: h.campId, sectionId: h.sectionId, code: h.code, headName: h.headName, polygamous: h.polygamous, isWife: !!h.husbandNationalId, nationalId: maskId(h.headNationalId), camp: h.camp.name, size: h.size, vulnerability: h.vulnerability, femaleHeaded: h.femaleHeaded, lastAidAt: h.lastAidAt, verification: h.verification, incomplete: h.incomplete, residesInCamp: h.residesInCamp, matched: matched.find((m) => m.householdId === h.id) ? { name: matched.find((m) => m.householdId === h.id)!.name, relation: matched.find((m) => m.householdId === h.id)!.relation, nationalId: matched.find((m) => m.householdId === h.id)!.nationalId } : null })),
   });
 });
 
 /** Camps the user may register households in (for the form's camp picker). */
 householdsRouter.get('/form-options', allow('households.write'), async (req, res) => {
-  const camps = await prisma.camp.findMany({ where: campScope(req.user!), select: { id: true, name: true, latitude: true, longitude: true, boundary: true }, orderBy: { name: 'asc' } });
+  const camps = await prisma.camp.findMany({ where: campScope(req.user!), select: { id: true, name: true, latitude: true, longitude: true, boundary: true, sections: { select: { id: true, name: true, color: true }, orderBy: { name: 'asc' } } }, orderBy: { name: 'asc' } });
   res.json({ camps });
 });
 
 householdsRouter.post('/', allow('households.write'), async (req, res) => {
   const h = await saveHousehold(req.user!, req.body);
-  res.status(201).json({ household: { id: h.id, code: h.code, headName: h.headName }, created: true, missing: h.missingCount });
+  res.status(201).json({ household: { id: h.id, code: h.code, headName: h.headName }, created: true, missing: h.missingCount, husbandMoved: h.husbandMoved });
 });
 
 householdsRouter.put('/:id', allow('households.write'), async (req, res) => {
   const h = await saveHousehold(req.user!, req.body, Number(req.params.id));
-  res.json({ household: { id: h.id, code: h.code, headName: h.headName }, created: false, was: h.wasVerification, missing: h.missingCount });
+  res.json({ household: { id: h.id, code: h.code, headName: h.headName }, created: false, was: h.wasVerification, missing: h.missingCount, husbandMoved: h.husbandMoved });
 });
 
 /**
@@ -148,12 +158,35 @@ householdsRouter.patch('/:id/location', allow('tents.place'), async (req, res) =
   const h = await prisma.household.findFirst({ where: { id: Number(req.params.id), campId: { in: camps } }, include: { camp: true } });
   if (!h) throw notFound('هذه الأسرة غير موجودة أو خارج نطاق صلاحياتك.');
   if (b.accuracy && b.accuracy > 50 && !b.force) throw new HttpError(409, `دقة الموقع ضعيفة (±${Math.round(b.accuracy)} م). انتظر حتى تتحسن أو احفظ رغم ذلك.`);
-  if (!pointInPolygon([b.latitude, b.longitude], h.camp.boundary as never) && !b.force) throw new HttpError(409, `هذا الموقع خارج حدود ${h.camp.name}. تأكد أنك عند الخيمة، أو احفظ رغم ذلك.`);
+  const out = distanceToPolygonM([b.latitude, b.longitude], h.camp.boundary as never);
+  // A tent at the edge is normal; only a position well outside the outline needs confirming.
+  if (out > OUTSIDE_TOLERANCE_M && !b.force) throw new HttpError(409, `هذا الموقع خارج حدود ${h.camp.name} بنحو ${Math.round(out)} م. تأكد أنك عند الخيمة، أو احفظ رغم ذلك.`);
   const sectionId = await sectionAt(h.campId, b.latitude, b.longitude);
-  await prisma.household.update({ where: { id: h.id }, data: { latitude: b.latitude, longitude: b.longitude, ...(sectionId ? { sectionId } : {}), ...(b.shelterUnit !== undefined ? { shelterUnit: b.shelterUnit || null } : {}) } });
+  await prisma.household.update({ where: { id: h.id }, data: { latitude: b.latitude, longitude: b.longitude, approxPosition: false, ...(sectionId ? { sectionId } : {}), ...(b.shelterUnit !== undefined ? { shelterUnit: b.shelterUnit || null } : {}) } });
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'household.location', entity: 'household', entityId: h.id, data: { from: [h.latitude, h.longitude], to: [b.latitude, b.longitude], accuracy: b.accuracy ?? null } } });
   const section = sectionId ? await prisma.campSection.findUnique({ where: { id: sectionId } }) : null;
   res.json({ ok: true, section: section && { id: section.id, name: section.name } });
+});
+
+/** Sets (or clears) the section of many families at once; tents without a real position move into the new section's outline. */
+householdsRouter.post('/section', allow('households.write'), async (req, res) => {
+  const b = z.object({ ids: z.array(z.number().int()).min(1).max(5000), sectionId: z.number().int().nullable() }).parse(req.body);
+  const camps = await scopedCampIds(req.user!);
+  const hhs = await prisma.household.findMany({ where: { id: { in: b.ids }, campId: { in: camps }, deletedAt: null }, select: { id: true, campId: true, approxPosition: true } });
+  if (!hhs.length) throw notFound('لا توجد أسر ضمن نطاقك بهذه الأرقام.');
+  const section = b.sectionId ? await prisma.campSection.findUnique({ where: { id: b.sectionId } }) : null;
+  if (b.sectionId && !section) throw notFound('القاطع غير موجود.');
+  if (section && hhs.some((h) => h.campId !== section.campId)) throw new HttpError(422, 'القاطع ليس من مخيم بعض الأسر المحددة.');
+  await prisma.household.updateMany({ where: { id: { in: hhs.map((h) => h.id) } }, data: { sectionId: section?.id ?? null } });
+  for (const cid of new Set(hhs.map((h) => h.campId))) if (hhs.some((h) => h.campId === cid && h.approxPosition)) await reseatApprox(cid);
+  await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'household.section.bulk', entity: 'household', entityId: 0, data: { count: hhs.length, section: section?.name ?? null } } });
+  res.json({ updated: hhs.length });
+});
+
+/** A polygamous marriage as one picture (the husband, each wife's household and her children). */
+householdsRouter.get('/:id/marriage', async (req, res) => {
+  const m = await marriageView(Number(req.params.id), await scopedCampIds(req.user!));
+  res.json({ marriage: m });
 });
 
 householdsRouter.get('/:id', async (req, res) => {
@@ -174,7 +207,7 @@ householdsRouter.get('/:id', async (req, res) => {
   const openProjects = await prisma.project.findMany({ where: { stage: 'DELIVERY', quotas: { some: { campId: h.campId } }, deliveries: { none: { householdId: h.id } } }, select: { id: true, name: true } });
   res.json({
     household: {
-      id: h.id, code: h.code, headName: h.headName, nationalId: h.headNationalId, polygamous: h.polygamous, husbandName: h.husbandName, husbandNationalId: h.husbandNationalId, phone: h.phone, femaleHeaded: h.femaleHeaded, noIncome: h.noIncome,
+      id: h.id, sectionId: h.sectionId, code: h.code, headName: h.headName, nationalId: h.headNationalId, polygamous: h.polygamous, husbandName: h.husbandName, husbandNationalId: h.husbandNationalId, phone: h.phone, femaleHeaded: h.femaleHeaded, noIncome: h.noIncome,
       origin: h.origin, displacedOn: h.displacedOn, shelterUnit: h.shelterUnit, latitude: h.latitude, longitude: h.longitude, verification: h.verification, verifyNote: h.verifyNote, residesInCamp: h.residesInCamp, outsideRole: h.outsideRole, outsideNote: h.outsideNote, deletedAt: h.deletedAt, deleteReason: h.deleteReason, verifiedAt: h.verifiedAt, verifiedBy: h.verifiedById ? (await prisma.user.findUnique({ where: { id: h.verifiedById }, select: { name: true } }))?.name ?? null : null, section: h.section && { id: h.section.id, name: h.section.name, color: h.section.color },
       lastAidAt: h.lastAidAt, createdAt: h.createdAt, altPhone: h.altPhone, missing: (h.missing as string[] | null) ?? [], createdBy: h.createdBy?.name ?? null,
       camp: { id: h.camp.id, name: h.camp.name, boundary: h.camp.boundary, org: h.camp.org.name },
@@ -183,7 +216,7 @@ householdsRouter.get('/:id', async (req, res) => {
     polygamy: await polygamyOf(h, h.members, camps),
     ages,
     residences: h.residences.map((r) => ({ id: r.id, camp: r.camp.name, since: r.since, until: r.until, by: r.by?.name ?? null })),
-    members: h.members.map((m) => ({ photo: photoUrl('person', m.id, m.photoAt), id: m.id, name: m.name, sex: m.sex, age: ageOf(m), birthYear: m.birthYear, birthDate: m.birthDate, lifeStatus: m.lifeStatus, joinedOn: m.joinedOn, relation: m.relation, nationalId: m.nationalId, maritalStatus: m.maritalStatus, injury: m.injury, disability: m.disability, chronic: m.chronic, pregnant: m.pregnant, orphan: m.orphan })),
+    members: h.members.map((m) => ({ photo: photoUrl('person', m.id, m.photoAt), id: m.id, name: m.name, sex: m.sex, age: ageOf(m), birthYear: m.birthYear, birthDate: m.birthDate, lifeStatus: m.lifeStatus, joinedOn: m.joinedOn, relation: m.relation, nationalId: m.nationalId, maritalStatus: m.maritalStatus, injury: m.injury, disability: m.disability, chronic: m.chronic, pregnant: m.pregnant, nursing: m.nursing, orphan: m.orphan })),
     deliveries: h.deliveries.map((d) => ({ id: d.id, at: d.deliveredAt, method: d.method, project: d.project.name, aidType: d.project.aidType, unit: d.project.unit, donor: d.project.donor.name })),
     openProjects,
   });
@@ -283,7 +316,7 @@ householdsRouter.post('/:id/transfer', allow('households.transfer'), async (req,
   const ring = sec?.boundary ? (sec.boundary as { coordinates: [number, number][][] }).coordinates[0]!.slice(0, -1) : null;
   const spot = ring ? { latitude: ring.reduce((a, p) => a + p[1], 0) / ring.length, longitude: ring.reduce((a, p) => a + p[0], 0) / ring.length } : placeInCamp(to);
   await prisma.$transaction([
-    prisma.household.update({ where: { id: h.id }, data: { campId: to.id, sectionId: sec?.id ?? null, latitude: spot.latitude, longitude: spot.longitude, shelterUnit: null, verification: 'PENDING' } }),
+    prisma.household.update({ where: { id: h.id }, data: { campId: to.id, sectionId: sec?.id ?? null, latitude: spot.latitude, longitude: spot.longitude, approxPosition: true, shelterUnit: null, verification: 'PENDING' } }),
     prisma.residence.updateMany({ where: { householdId: h.id, until: null }, data: { until: new Date() } }),
     prisma.residence.create({ data: { householdId: h.id, campId: to.id, byId: u.id } }),
     prisma.nomination.updateMany({ where: { householdId: h.id, campId: h.campId, status: { in: ['NOMINATED', 'APPROVED'] } }, data: { status: 'EXCLUDED', note: `نُقلت إلى ${to.name}` } }),
@@ -291,7 +324,6 @@ householdsRouter.post('/:id/transfer', allow('households.transfer'), async (req,
     prisma.campStaff.updateMany({ where: { householdId: h.id, campId: h.campId, active: true }, data: { active: false, note: `انتقلت أسرته إلى ${to.name}` } }),
     prisma.auditLog.create({ data: { userId: u.id, action: 'household.transfer', entity: 'household', entityId: h.id, data: { from: h.camp.name, fromId: h.campId, to: to.name, toId: to.id, reason } } }),
   ]);
-  if (!sec) { const s2 = await sectionAt(to.id, spot.latitude, spot.longitude); if (s2) await prisma.household.update({ where: { id: h.id }, data: { sectionId: s2 } }); }
   const both = new Set([...(await campStaff(h.campId, u.id)), ...(await campStaff(to.id, u.id)), ...(await campMonitors(h.campId)), ...(await campMonitors(to.id))]);
   both.delete(u.id);
   void notify(both, { kind: 'household', title: `نقل أسرة: ${h.camp.name} ← ${to.name}`, body: `${h.headName} (${h.code}) — ${reason}. بانتظار اعتماد رقابة ${to.name}، وتثبيت خيمتها بالمسح.`, link: `/households/${h.id}` });

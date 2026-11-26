@@ -5,7 +5,7 @@ import { get, post } from './api';
 
 export type User = { id: number; name: string; email: string; role: Role; org: { id: number; name: string; color: string } | null; photo?: string | null; camp: { id: number; name: string } | null; camps?: { id: number; name: string }[] };
 
-type Session = { user: User | null; loading: boolean; signedOut: boolean; signIn: (email: string, password: string) => Promise<User>; signOut: () => Promise<void> };
+type Session = { user: User | null; loading: boolean; signedOut: boolean; signIn: (email: string, password: string, remember?: boolean) => Promise<User>; signOut: () => Promise<void> };
 const Ctx = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -32,8 +32,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     signedOut,
     // Only the other account's data is dropped: clearing the whole cache would also drop the session
     // query that the layout is watching, which then sees "nobody signed in" and bounces back to /login.
-    async signIn(email, password) {
-      const r = await post<{ user: User }>('/auth/login', { email, password });
+    async signIn(email, password, remember) {
+      const r = await post<{ user: User }>('/auth/login', { email, password, remember: !!remember });
       setSignedOut(false);
       qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
       qc.setQueryData(['me'], r);

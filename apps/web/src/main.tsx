@@ -10,6 +10,9 @@ import { HistoryImportPage } from './pages/HistoryImportPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { BackupsPage } from './pages/BackupsPage';
 import { AlertsPage } from './pages/AlertsPage';
+import { ActivitiesPage } from './pages/ActivitiesPage';
+import { CampMonthPage } from './pages/CampMonthsPage';
+import { ActivityPage } from './pages/ActivityPage';
 import { AssistantPage } from './pages/AssistantPage';
 import { PriorityPage } from './pages/PriorityPage';
 import { OfflinePage } from './pages/OfflinePage';
@@ -78,6 +81,7 @@ const router = createBrowserRouter([
       { path: '/camps', element: <CampsPage /> },
       { path: '/camps/:id', element: <CampPage /> },
       { path: '/camps/:id/map', element: <CampMapPage /> },
+      { path: '/camps/:id/months/:ym?', element: <CampMonthPage /> },
       { path: '/camps/:id/staff', element: <CampStaffPage /> },
       { path: '/camps/:id/finance', element: <CampFinancePage /> },
       { path: '/camps/:id/aid', element: <CampAidPage /> },
@@ -91,6 +95,8 @@ const router = createBrowserRouter([
       { path: '/profile', element: <ProfilePage /> },
       { path: '/backups', element: <BackupsPage /> },
       { path: '/alerts', element: <AlertsPage /> },
+      { path: '/activities', element: <ActivitiesPage /> },
+      { path: '/activities/:id', element: <ActivityPage /> },
       { path: '/assistant', element: <AssistantPage /> },
       { path: '/priority', element: <PriorityPage /> },
       { path: '/offline', element: <OfflinePage /> },

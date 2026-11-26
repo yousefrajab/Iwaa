@@ -8,7 +8,7 @@ import { get, N, post } from '../lib/api';
 import { download, fileToBase64 } from '../lib/download';
 import { useSession } from '../lib/session';
 
-type Preview = { fileName: string; rows: number; summary: { total: number; new: number; exists: number; invalid: number; people: number }; households: { headId: string; rows: number[]; headName: string; members: number; camp: string; status: 'new' | 'exists' | 'invalid'; errors: string[] }[] };
+type Preview = { fileName: string; rows: number; notes?: string[]; summary: { total: number; new: number; exists: number; invalid: number; people: number }; households: { headId: string; rows: number[]; headName: string; members: number; camp: string; status: 'new' | 'exists' | 'invalid'; errors: string[] }[] };
 type Result = { created: number; updated: number; skipped: number; incomplete: number; failed: string[] };
 type Batch = { id: number; at: string; fileName: string; layout: string; households: number; created: number; updated: number; skipped: number; failed: string[]; by: string };
 const STATUS: Record<Preview['households'][number]['status'], [string, Tone]> = { new: ['جديدة', 'pri'], exists: ['مسجّلة سابقًا', 'amber'], invalid: ['فيها أخطاء', 'rose'] };
@@ -48,10 +48,13 @@ export function DataCenterPage() {
       </Hero>
 
       {canImport && (
-        <Card title="استيراد الأسر من Excel" hint="صف لكل فرد. نزّل القالب، عبّئه، ثم ارفعه هنا. لا يُحفظ شيء قبل أن تراجع النتيجة وتؤكد." Icon={Upload} tone="violet"
+        <Card title="استيراد الأسر من Excel" hint="نزّل قالب «الأسر والأفراد»، عبّئه، ثم ارفعه هنا. لا يُحفظ شيء قبل أن تراجع النتيجة وتؤكد." Icon={Upload} tone="violet"
           right={<div className="chips" style={{ gap: 6 }}>
-            <button className="btn pri" onClick={() => dl('tplf', '/data/import/template.xlsx?layout=families')} disabled={!!busy} title="صف واحد لكل أسرة: رب الأسرة والزوج/ة والأفراد جنبًا إلى جنب"><Download size={15} />{busy === 'tplf' ? 'جارٍ…' : 'القالب السريع (أسرة في كل صف)'}</button>
-            <button className="btn" onClick={() => dl('tplp', '/data/import/template.xlsx?layout=people')} disabled={!!busy} title="صف لكل فرد، مع الإعاقات والأمراض"><Download size={15} />{busy === 'tplp' ? 'جارٍ…' : 'القالب المفصّل (فرد في كل صف)'}</button>
+            <button className="btn pri" onClick={() => dl('tplc', '/data/import/template.xlsx?layout=camp')} disabled={!!busy} title="ورقة واحدة، صف لكل فرد، بأعمدة سجل المخيم نفسها مع الأعمدة التي تحتاجها المنصة"><Download size={15} />{busy === 'tplc' ? 'جارٍ…' : 'قالب المخيم (الموصى به)'}</button>
+            <button className="btn" onClick={() => dl('tpls', '/data/import/template.xlsx?layout=sheets')} disabled={!!busy} title="ورقتان مرتبطتان: «الأسر» (صف لكل أسرة) و«الأفراد» (صف لكل فرد) مع قوائم وقيود تمنع الخطأ"><Download size={15} />{busy === 'tpls' ? 'جارٍ…' : 'قالب ورقتين (أسر وأفراد)'}</button>
+            <button className="btn" onClick={() => dl('exps', '/data/export/families-sheets.xlsx?limit=200')} disabled={!!busy} title="ينزّل أسرًا مسجّلة فعلًا بنفس شكل القالب، لترى الصيغة الصحيحة أو تصحّح وتعيد الرفع"><Download size={15} />{busy === 'exps' ? 'جارٍ…' : 'تصدير أسر بشكل القالب'}</button>
+            <button className="btn" onClick={() => dl('tplf', '/data/import/template.xlsx?layout=families')} disabled={!!busy} title="صف واحد لكل أسرة: رب الأسرة والزوج/ة والأفراد جنبًا إلى جنب"><Download size={15} />{busy === 'tplf' ? 'جارٍ…' : 'القالب القديم السريع'}</button>
+            <button className="btn" onClick={() => dl('tplp', '/data/import/template.xlsx?layout=people')} disabled={!!busy} title="صف لكل فرد، مع الإعاقات والأمراض"><Download size={15} />{busy === 'tplp' ? 'جارٍ…' : 'القالب القديم المفصّل'}</button>
           </div>}>
           <div className={`dropzone${over ? ' over' : ''}`} onClick={() => input.current?.click()} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); pick(e.dataTransfer.files[0]); }} role="button" tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && input.current?.click()}>
             <Ico Icon={FileSpreadsheet} tone="violet" size={26} />
@@ -68,6 +71,9 @@ export function DataCenterPage() {
                   <div className="tile" key={l}><Ico Icon={I} tone={t} size={20} /><div><span>{l}</span><b>{N(v)}</b></div></div>
                 ))}
               </div>
+              {!!preview.data?.notes?.length && (
+                <Alert tone="amber"><b>ما فسّره النظام تلقائيًا من ملفك ({preview.data.notes.length}):</b><ul style={{ margin: '6px 0 0', paddingInlineStart: 18, lineHeight: 1.9 }}>{preview.data.notes.map((n) => <li key={n}>{n}</li>)}</ul></Alert>
+              )}
               <div className="chips">
                 <span className="muted" style={{ fontSize: 13 }}>الأسر المسجّلة سابقًا:</span>
                 <button className={`chipbtn${mode === 'skip' ? ' on' : ''}`} onClick={() => setMode('skip')}>تجاهلها</button>
@@ -105,7 +111,7 @@ export function DataCenterPage() {
           {!history.data?.batches.length ? <div className="empty">لا توجد ملفات مستوردة بعد.</div> : (
             <div className="scroll"><table><thead><tr><th>الملف</th><th>القالب</th><th>الأسر في الملف</th><th>أُضيفت</th><th>حُدّثت</th><th>تُجووزت</th><th>تعذّرت</th><th>بواسطة</th><th>التاريخ</th></tr></thead><tbody>
               {history.data.batches.map((b) => (
-                <tr key={b.id}><td><b>{b.fileName}</b></td><td><Pill tone={b.layout === 'families' ? 'pri' : 'sky'}>{b.layout === 'families' ? 'سريع' : 'مفصّل'}</Pill></td><td>{N(b.households)}</td><td style={{ color: 'var(--pri)' }}><b>{N(b.created)}</b></td><td>{N(b.updated)}</td><td>{N(b.skipped)}</td>
+                <tr key={b.id}><td><b>{b.fileName}</b></td><td><Pill tone={b.layout === 'camp' ? 'teal' : b.layout === 'sheets' ? 'violet' : b.layout === 'families' ? 'pri' : 'sky'}>{b.layout === 'camp' ? 'قالب المخيم' : b.layout === 'sheets' ? 'الأسر والأفراد' : b.layout === 'families' ? 'سريع' : 'مفصّل'}</Pill></td><td>{N(b.households)}</td><td style={{ color: 'var(--pri)' }}><b>{N(b.created)}</b></td><td>{N(b.updated)}</td><td>{N(b.skipped)}</td>
                   <td>{b.failed.length ? <span title={b.failed.join('\n')} style={{ color: 'var(--rose)' }}>{b.failed.length}</span> : '0'}</td><td>{b.by}</td><td className="muted num">{new Date(b.at).toLocaleString('ar-EG-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>
               ))}
             </tbody></table></div>

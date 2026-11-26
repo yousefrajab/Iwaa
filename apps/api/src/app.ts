@@ -14,6 +14,7 @@ import { photosRouter } from './routes/photos.ts';
 import { historyRouter } from './routes/history.ts';
 import { backupsRouter } from './routes/backups.ts';
 import { alertsRouter } from './routes/alerts.ts';
+import { activitiesRouter } from './routes/activities.ts';
 import { aiRouter } from './routes/ai.ts';
 import { priorityRouter } from './routes/priority.ts';
 import { healthRouter } from './routes/health.ts';
@@ -23,6 +24,7 @@ import { boardRouter } from './routes/board.ts';
 import { aidRouter } from './routes/aid.ts';
 import { announceRouter } from './routes/announce.ts';
 import { initiativeRouter } from './routes/initiative.ts';
+import { campMonthsRouter } from './routes/camp-months.ts';
 import { campsRouter } from './routes/camps.ts';
 import { financeRouter, intakeRouter } from './routes/ledger.ts';
 import { oversightRouter } from './routes/oversight.ts';
@@ -45,7 +47,7 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
-  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'same-site' } }));
+  app.use(helmet({ contentSecurityPolicy: false, crossOriginResourcePolicy: { policy: 'same-site' }, referrerPolicy: { policy: 'strict-origin-when-cross-origin' } }));
   // Small bodies everywhere except file imports, which read their own (larger) body.
   const json = express.json({ limit: '200kb' });
   app.use((req, res, next) => (req.path.startsWith('/api/v1/data/import/') || req.path.startsWith('/api/v1/history/') ? next() : json(req, res, next)));
@@ -65,6 +67,7 @@ export function createApp() {
   });
   api.use('/dashboard', dashboardRouter);
   api.use('/map', mapRouter);
+  api.use('/camps', campMonthsRouter);
   api.use('/camps', campsRouter);
   api.use('/households', householdsRouter);
   api.use('/projects', initiativeRouter);
@@ -90,6 +93,7 @@ export function createApp() {
   api.use('/history', historyRouter);
   api.use('/backups', backupsRouter);
   api.use('/alerts', alertsRouter);
+  api.use('/activities', activitiesRouter);
   api.use('/ai', aiRouter);
   api.use('/priority', priorityRouter);
   api.use('/camp-health', healthRouter);

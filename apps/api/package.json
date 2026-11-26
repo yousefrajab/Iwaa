@@ -11,7 +11,9 @@
     "db:push": "prisma db push && prisma generate",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "backup": "tsx --env-file=.env scripts/backup.ts",
-    "restore": "tsx --env-file=.env scripts/restore.ts"
+    "restore": "tsx --env-file=.env scripts/restore.ts",
+    "init:clean": "tsx --env-file=.env scripts/init.ts",
+    "import:file": "tsx --env-file=.env scripts/import-file.ts"
   },
   "dependencies": {
     "@iwaa/shared": "^0.1.0",

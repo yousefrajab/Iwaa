@@ -26,8 +26,8 @@ async function build(user: Parameters<typeof campScope>[0], raw: unknown) {
       SELECT CASE WHEN ${year} - p.birthYear < 5 THEN '0–4' WHEN ${year} - p.birthYear < 12 THEN '5–11' WHEN ${year} - p.birthYear < 18 THEN '12–17'
         WHEN ${year} - p.birthYear < 60 THEN '18–59' ELSE '60+' END band, p.sex, COUNT(*) n
       FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId IN (${Prisma.join(ids)}) AND h.deletedAt IS NULL GROUP BY band, p.sex`,
-    prisma.$queryRaw<{ disability: bigint; chronic: bigint; pregnant: bigint; orphan: bigint; infants: bigint; fh: bigint; ni: bigint }[]>`
-      SELECT SUM(p.disability IS NOT NULL) disability, SUM(p.chronic IS NOT NULL) chronic, SUM(p.pregnant) pregnant, SUM(p.orphan) orphan, SUM(${year} - p.birthYear < 2) infants,
+    prisma.$queryRaw<{ disability: bigint; chronic: bigint; pregnant: bigint; nursing: bigint; orphan: bigint; infants: bigint; fh: bigint; ni: bigint }[]>`
+      SELECT SUM(p.disability IS NOT NULL) disability, SUM(p.chronic IS NOT NULL) chronic, SUM(p.pregnant) pregnant, SUM(p.nursing) nursing, SUM(p.orphan) orphan, SUM(${year} - p.birthYear < 2) infants,
         (SELECT SUM(femaleHeaded) FROM Household WHERE campId IN (${Prisma.join(ids)}) AND deletedAt IS NULL) fh, (SELECT SUM(noIncome) FROM Household WHERE campId IN (${Prisma.join(ids)}) AND deletedAt IS NULL) ni
       FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId IN (${Prisma.join(ids)}) AND h.deletedAt IS NULL`,
     Promise.all(LEVELS.map((l) => prisma.household.count({ where: { campId: { in: ids }, vulnerability: { gte: LEVEL_RANGE[l][0], lte: LEVEL_RANGE[l][1] } } }))),
@@ -55,7 +55,7 @@ async function build(user: Parameters<typeof campScope>[0], raw: unknown) {
     range: { from, to }, scope: { camps: all.map((c) => ({ id: c.id, name: c.name })), selected: q.camp ?? null },
     kpis: { camps: camps.length, households: s('households'), persons: s('persons'), capacity: camps.reduce((a, c) => a + c.capacity, 0), critical: s('critical'), deliveries, reached: monthly.reduce((a, m) => Math.max(a, n(m.hh)), 0), withoutAid30: stale },
     demographics: demo.map((d) => ({ band: d.band, sex: d.sex, count: n(d.n) })),
-    needs: { disability: n(N?.disability), chronic: n(N?.chronic), pregnant: n(N?.pregnant), orphan: n(N?.orphan), infants: n(N?.infants), femaleHeaded: n(N?.fh), noIncome: n(N?.ni) },
+    needs: { disability: n(N?.disability), chronic: n(N?.chronic), pregnant: n(N?.pregnant), nursing: n(N?.nursing), orphan: n(N?.orphan), infants: n(N?.infants), femaleHeaded: n(N?.fh), noIncome: n(N?.ni) },
     levels: LEVELS.map((l, i) => ({ level: l, label: LEVEL_LABEL[l], count: levels[i]! })),
     histogram: Array.from({ length: 10 }, (_, b) => ({ bucket: `${b * 10}–${b * 10 + 9}`, count: n(hist.find((h) => Number(h.b) === b)?.n) })),
     monthly: monthly.map((m) => ({ month: m.ym, deliveries: n(m.n), households: n(m.hh) })),

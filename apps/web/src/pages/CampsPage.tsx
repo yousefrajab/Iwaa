@@ -1,8 +1,10 @@
-import { CAMP_TYPE_LABEL, type CampType } from '@iwaa/shared';
-import { useQuery } from '@tanstack/react-query';
-import { CircleAlert, Map as MapIcon, Tent, Users } from 'lucide-react';
+import { CAMP_TYPE_LABEL, can, type CampType } from '@iwaa/shared';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CircleAlert, Map as MapIcon, Plus, Tent, Users } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { CampDialog } from '../components/camp-dialog';
+import { useSession } from '../lib/session';
 import { BaseMap, CampAreas, FitTo, ringOf } from '../components/maps';
 import { ErrorBox, Glass, GlassKpi, Hero, occTone, Pill, Progress, Skeleton } from '../components/ui';
 import { get, N, pct } from '../lib/api';
@@ -16,6 +18,10 @@ export type Camp = {
 export function CampsPage() {
   const q = useQuery({ queryKey: ['camps'], queryFn: () => get<{ camps: Camp[] }>('/camps') });
   const [filter, setFilter] = useState<'ALL' | CampType | 'CROWDED'>('ALL');
+  const { user } = useSession();
+  const qc = useQueryClient();
+  const nav = useNavigate();
+  const [adding, setAdding] = useState(false);
   const all = q.data?.camps ?? [];
   const shown = useMemo(() => all.filter((c) => filter === 'ALL' || (filter === 'CROWDED' ? c.persons / c.capacity >= 0.9 : c.type === filter)), [all, filter]);
   if (q.isError) return <ErrorBox error={q.error} />;
@@ -24,7 +30,8 @@ export function CampsPage() {
 
   return (
     <>
-      <Hero title="المخيمات ومراكز الإيواء" sub="كل موقع بحدوده على صور الأقمار الصناعية، مع السعة والإشغال ومعايير اسفير الإنسانية محسوبة من بياناته.">
+      <Hero title="المخيمات ومراكز الإيواء" sub="كل موقع بحدوده على صور الأقمار الصناعية، مع السعة والإشغال ومعايير اسفير الإنسانية محسوبة من بياناته."
+        actions={can(user?.role, 'camps.manage') ? <button className="hbtn pri" onClick={() => setAdding(true)}><Plus size={17} />إضافة مخيم</button> : undefined}>
         {q.data && (
           <Glass>
             <GlassKpi label="المواقع" Icon={Tent} value={all.length} note={`${new Set(all.map((c) => c.governorate)).size} محافظات`} />
@@ -34,7 +41,14 @@ export function CampsPage() {
           </Glass>
         )}
       </Hero>
-      {!q.data ? <Skeleton h={500} /> : (
+      {adding && <CampDialog onClose={() => setAdding(false)} onSaved={(id) => { void qc.invalidateQueries({ queryKey: ['camps'] }); nav(`/camps/${id}/map`); }} />}
+      {q.data && all.length === 0 ? (
+        <section className="card"><div className="cb" style={{ textAlign: 'center', padding: '48px 16px' }}>
+          <Tent size={36} style={{ opacity: 0.5 }} /><h2 className="font-display" style={{ margin: '12px 0 6px' }}>لا توجد مخيمات بعد</h2>
+          <p className="muted" style={{ margin: '0 0 16px' }}>{can(user?.role, 'camps.manage') ? 'ابدأ بإضافة أول مخيم، ثم ارسم حدوده على الخريطة وأضف مستخدميه.' : 'لم يُضَف أي مخيم ضمن صلاحياتك بعد.'}</p>
+          {can(user?.role, 'camps.manage') && <button className="btn pri" onClick={() => setAdding(true)}><Plus size={16} />إضافة أول مخيم</button>}
+        </div></section>
+      ) : !q.data ? <Skeleton h={500} /> : (
         <>
           <div className="chips">
             {(['ALL', 'TENT_CAMP', 'SCHOOL', 'SHELTER_CENTER', 'CROWDED'] as const).map((f) => (

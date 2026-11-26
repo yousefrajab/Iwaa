@@ -1,4 +1,4 @@
-import { CAMP_POSITIONS, nameKey, nameParts, registrationIssues, deriveFamily, householdSchema, isLiving, missingFields, type HouseholdInput } from '@iwaa/shared';
+import { ageOf, CAMP_POSITIONS, randomPointInPolygon, nameKey, nameParts, registrationIssues, deriveFamily, householdSchema, isLiving, missingFields, type HouseholdInput } from '@iwaa/shared';
 import { prisma } from '../db.ts';
 import { learnFromHousehold } from './civil.ts';
 import { campMonitors, sectionAt } from './geo.ts';
@@ -18,7 +18,10 @@ export async function nextCode(offset = 0) {
 }
 
 /** A tent position inside the camp when none was picked on the map: near the centre, spread a little. */
-export function placeInCamp(camp: { latitude: number; longitude: number; areaSqm: number }) {
+export function placeInCamp(camp: { latitude: number; longitude: number; areaSqm: number; boundary?: unknown }, section?: { boundary?: unknown } | null) {
+  // Inside the declared section when it is drawn, else inside the camp's own outline; only without any outline, around the centre.
+  const pt = (section?.boundary ? randomPointInPolygon(section.boundary as never) : null) ?? randomPointInPolygon(camp.boundary as never);
+  if (pt) return { latitude: pt[0], longitude: pt[1] };
   const r = Math.sqrt((camp.areaSqm * 2.4) / Math.PI) * 0.6;
   const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * r;
   return {
@@ -95,16 +98,21 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
   const existing = id ? await prisma.household.findFirst({ where: { id, campId: { in: camps } } }) : null;
   if (id && !existing) throw new HttpError(404, 'هذه الأسرة غير موجودة أو خارج نطاق صلاحياتك.');
   const moved = existing && existing.campId !== input.campId;
-  const pos = input.latitude && input.longitude ? { latitude: input.latitude, longitude: input.longitude } : existing && !moved ? { latitude: existing.latitude, longitude: existing.longitude } : placeInCamp(camp);
+  const real = !!(input.latitude && input.longitude);
+  const sec = input.sectionId ? await prisma.campSection.findFirst({ where: { id: input.sectionId, campId: input.campId } }) : null;
+  if (input.sectionId && !sec) throw new HttpError(422, 'القاطع ليس من هذا المخيم.');
+  // A tent without a real position is placed inside its declared section; changing the section moves such a tent into the new one.
+  const keep = existing && !moved && !(existing.approxPosition && sec && existing.sectionId !== sec.id);
+  const pos = real ? { latitude: input.latitude!, longitude: input.longitude!, approxPosition: false } : keep ? { latitude: existing!.latitude, longitude: existing!.longitude, approxPosition: existing!.approxPosition } : { ...placeInCamp(camp, sec), approxPosition: true };
   // A full birth date fixes the year; then widowhood and orphanhood follow from who has died.
   const previous = existing ? await prisma.person.findMany({ where: { householdId: existing.id }, select: { nationalId: true, name: true, joinedOn: true } }) : [];
   const beforeMembers = existing ? await prisma.person.findMany({ where: { householdId: existing.id }, orderBy: { id: 'asc' } }) : [];
   const members = deriveFamily(input.members.map(({ id: _id, ...m }) => ({ ...m, birthYear: m.birthDate ? m.birthDate.getFullYear() : m.birthYear })))
     .map((m) => ({ ...m, joinedOn: previous.find((p) => (m.nationalId && p.nationalId === m.nationalId) || p.name === m.name)?.joinedOn ?? new Date() }));
-  const missing = missingFields({ phone: input.phone, members: members.map((m) => (m.relation === 'رب الأسرة' && !m.nationalId ? { ...m, nationalId: input.headNationalId } : m)) });
+  const missing = missingFields({ phone: input.phone, husbandNationalId: input.husbandNationalId, members: members.map((m) => (m.relation === 'رب الأسرة' && !m.nationalId ? { ...m, nationalId: input.headNationalId } : m)) });
   const data = {
     campId: input.campId, headName: input.headName, headNationalId: input.headNationalId, husbandName: input.husbandNationalId ? input.husbandName : null, husbandNationalId: input.husbandNationalId, phone: input.phone, altPhone: input.altPhone, femaleHeaded: input.femaleHeaded,
-    noIncome: input.noIncome, origin: input.origin, displacedOn: input.displacedOn, shelterUnit: input.shelterUnit, ...pos,
+    noIncome: input.noIncome, origin: input.origin, displacedOn: input.displacedOn, shelterUnit: input.shelterUnit, ...pos, ...(sec ? { sectionId: sec.id } : {}),
     size: members.filter(isLiving).length, missing, incomplete: missing.length > 0,
     residesInCamp: input.residesInCamp, outsideRole: input.residesInCamp ? null : input.outsideRole, outsideNote: input.residesInCamp ? null : input.outsideNote,
     // Any change to a family goes back to the camp's oversight member for approval.
@@ -126,13 +134,19 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
   });
   await rescore(saved.id);
   await linkPolygamy(saved.id, existing?.husbandHouseholdId ?? null);
+  // A wife registered as head of her own household in a polygamous marriage is flagged even before her husband's details are known.
+  if (members.some((m) => m.relation === 'رب الأسرة' && m.sex === 'F' && m.maritalStatus === 'متعدد الزوجات')) await prisma.household.update({ where: { id: saved.id }, data: { polygamous: true } });
+  // Polygamy: the husband belongs in the wife's household with fewer members; move him there if this save made another one the smaller.
+  let husbandMoved: Awaited<ReturnType<typeof balanceHusband>> = null;
+  for (const hid of new Set([saved.husbandNationalId, ...members.filter((m) => m.relation === 'زوج').map((m) => m.nationalId)].filter((x): x is string => !!x))) husbandMoved ??= await balanceHusband(hid, user.id);
   // Aid this family (or one of its members) received before the platform, kept by ID number, now attaches to its file.
   await applyPendingDeliveries(saved.id);
   if (!existing && source === 'form') void checkNewFamily(saved.id).then(async (found) => { if (found.length) void notify(await campMonitors(saved.campId), { campId: saved.campId, kind: 'household', title: `تنبيه: أسرة ${saved.headName} قد تكون مكررة`, body: found.join(' · '), link: '/alerts' }); });
   await prisma.auditLog.create({ data: { userId: user.id, action: existing ? 'household.update' : `household.create.${source}`, entity: 'household', entityId: saved.id, data: { code: saved.code, members: members.length, ...(existing ? { changes: describeChanges({ family: existing, members: beforeMembers.map((m) => ({ ...m, nationalId: m.relation === 'رب الأسرة' ? existing.headNationalId : m.nationalId })) }, { family: { headName: data.headName, phone: data.phone, altPhone: data.altPhone, origin: data.origin, campId: data.campId, femaleHeaded: data.femaleHeaded, noIncome: data.noIncome, residesInCamp: data.residesInCamp, outsideRole: data.outsideRole, husbandName: data.husbandName, husbandNationalId: data.husbandNationalId }, members: members.map((m) => ({ ...m, nationalId: m.relation === 'رب الأسرة' ? input.headNationalId : m.nationalId, birthDate: m.birthDate ?? null }) as never) }) } : {}) } } });
   void learnFromHousehold(saved.id);
   // File the tent under the section drawn around it.
-  const sectionId = await sectionAt(input.campId, saved.latitude, saved.longitude);
+  // (a placeholder position says nothing about the section: it keeps the declared one)
+  const sectionId = saved.approxPosition || sec ? null : await sectionAt(input.campId, saved.latitude, saved.longitude);
   if (sectionId && sectionId !== saved.sectionId) await prisma.household.update({ where: { id: saved.id }, data: { sectionId } });
   await syncOutsideStaff(user.id, saved.id);
   // Missing data: tell whoever can fix it, and open the family at the first thing to fix when they click.
@@ -155,7 +169,7 @@ export async function saveHousehold(user: SessionUser, raw: HouseholdInput, id?:
   }
   const out = await prisma.household.findUniqueOrThrow({ where: { id: saved.id } });
   // What the screen needs to say right away: was it new, was it already approved/rejected, what is still missing.
-  return Object.assign(out, { created: !existing, wasVerification: existing?.verification ?? null, missingCount: missing.length });
+  return Object.assign(out, { created: !existing, wasVerification: existing?.verification ?? null, missingCount: missing.length, husbandMoved });
 }
 
 /**
@@ -227,4 +241,68 @@ export async function polygamyOf(h: { id: number; headName: string; headNational
     others: visible.map((o) => ({ id: o.h.id, code: o.h.code, headName: o.h.headName, size: o.h.size, camp: o.camp, role: o.role })),
     hidden: others.length - visible.length,
   };
+}
+
+/**
+ * A polygamous marriage as one picture: the husband, and every wife's household with her children. The husband is a
+ * member of only one of the households (the one with fewer members); in the others he is just named.
+ */
+export async function marriageView(seedId: number, scope: number[]) {
+  const seed = await prisma.household.findFirst({ where: { id: seedId, campId: { in: scope }, deletedAt: null }, include: { members: true } });
+  if (!seed) return null;
+  const pg = await polygamyOf(seed, seed.members, scope);
+  if (!pg) return null;
+  const ids = [seed.id, ...pg.others.map((o) => o.id)];
+  const hhs = await prisma.household.findMany({ where: { id: { in: ids }, campId: { in: scope }, deletedAt: null }, include: { members: { orderBy: { id: 'asc' } }, camp: { select: { name: true } } }, orderBy: { id: 'asc' } });
+  const husbandId = pg.husband.nationalId;
+  const rows = hhs.map((h) => {
+    const living = h.members.filter((m) => m.lifeStatus !== 'متوفى');
+    return {
+      id: h.id, code: h.code, headName: h.headName, headNationalId: h.headNationalId, size: h.size, camp: h.camp.name, current: h.id === seed.id,
+      husbandHere: h.headNationalId === husbandId || h.members.some((m) => m.nationalId === husbandId),
+      husbandNamed: h.husbandNationalId === husbandId,
+      children: living.filter((m) => m.relation === 'ابن' || m.relation === 'ابنة').map((m) => ({ id: m.id, name: m.name, sex: m.sex, age: ageOf(m) })).sort((a, b) => b.age - a.age),
+      others: living.filter((m) => !['رب الأسرة', 'ابن', 'ابنة'].includes(m.relation) && m.nationalId !== husbandId).length,
+    };
+  });
+  // The rule: he is registered in the household with fewer members (counting that household without him).
+  const holder = rows.find((r) => r.husbandHere);
+  const husbandInSmaller = !holder || rows.every((r) => r.id === holder.id || holder.size - 1 <= r.size);
+  return { husband: { name: pg.husband.name, nationalId: husbandId }, households: rows, hidden: pg.hidden, husbandInSmaller };
+}
+
+/**
+ * Polygamy: the husband is a member of only one of his wives' households — the one with fewer members (counted without
+ * him) — and in the others he is just named. After any save this moves him to the smaller household of the same camp
+ * (strictly smaller, so a tie never makes him jump back and forth). Both households go back for approval and are re-scored.
+ */
+export async function balanceHusband(husbandId: string, userId: number | null) {
+  if (!/^\d{9}$/.test(husbandId)) return null;
+  const hhs = await prisma.household.findMany({
+    where: { deletedAt: null, OR: [{ husbandNationalId: husbandId }, { members: { some: { nationalId: husbandId, relation: 'زوج' } } }] },
+    include: { members: true },
+  });
+  const holder = hhs.find((h) => h.members.some((m) => m.nationalId === husbandId && m.relation === 'زوج'));
+  if (!holder || hhs.length < 2) return null;
+  const without = (h: (typeof hhs)[number]) => h.members.filter((m) => isLiving(m) && m.nationalId !== husbandId).length;
+  // Only wives in the same camp: a move never changes which camp he is counted in.
+  const candidates = hhs.filter((h) => h.id !== holder.id && h.campId === holder.campId && h.husbandNationalId === husbandId).sort((a, b) => without(a) - without(b) || a.id - b.id);
+  const target = candidates[0];
+  if (!target || !(without(target) < without(holder))) return null;
+  const man = holder.members.find((m) => m.nationalId === husbandId && m.relation === 'زوج')!;
+  const back = (v: string) => (v === 'VERIFIED' ? { verification: 'PENDING' as const, verifyNote: 'نُقل الزوج تلقائيًا بين أسرتي زوجتيه (يُسجَّل في الأسرة الأقل عددًا)' } : {});
+  await prisma.$transaction([
+    prisma.person.update({ where: { id: man.id }, data: { householdId: target.id } }),
+    prisma.household.update({ where: { id: target.id }, data: { husbandName: null, husbandNationalId: null, ...back(target.verification) } }),
+    prisma.household.update({ where: { id: holder.id }, data: { husbandName: man.name, husbandNationalId: husbandId, ...back(holder.verification) } }),
+    prisma.auditLog.create({ data: { userId, action: 'household.husband.move', entity: 'household', entityId: target.id, data: { husband: man.name, from: holder.code, to: target.code, reason: 'الزوج في الأسرة الأقل عددًا' } } }),
+  ]);
+  for (const id of [target.id, holder.id]) {
+    await rescore(id);
+    const h = await prisma.household.findUniqueOrThrow({ where: { id }, include: { members: true } });
+    const missing = missingFields({ phone: h.phone, husbandNationalId: h.husbandNationalId, members: h.members.map((m) => (m.relation === 'رب الأسرة' && !m.nationalId ? { ...m, nationalId: h.headNationalId } : m)) });
+    await prisma.household.update({ where: { id }, data: { missing, incomplete: missing.length > 0 } });
+    await linkPolygamy(id);
+  }
+  return { husband: man.name, from: { id: holder.id, headName: holder.headName }, to: { id: target.id, headName: target.headName } };
 }

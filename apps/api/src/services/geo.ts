@@ -19,7 +19,7 @@ export async function sectionAt(campId: number, lat: number, lng: number) {
 export async function reassignSections(campId: number) {
   const sections = bySize(await prisma.campSection.findMany({ where: { campId } }));
   if (!sections.length) return { moved: 0, outside: 0 };
-  const hh = await prisma.household.findMany({ where: { campId }, select: { id: true, latitude: true, longitude: true, sectionId: true } });
+  const hh = await prisma.household.findMany({ where: { campId, approxPosition: false }, select: { id: true, latitude: true, longitude: true, sectionId: true } });
   const by = new Map<number, number[]>();
   let outside = 0;
   for (const h of hh) {

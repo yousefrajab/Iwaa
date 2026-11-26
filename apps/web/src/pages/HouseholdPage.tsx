@@ -1,4 +1,5 @@
 import { AID_LABEL, can, lifeLabel, maritalLabel, type AidType } from '@iwaa/shared';
+import { MarriageCard } from '../components/marriage';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Baby, BadgeCheck, FileSpreadsheet, CircleAlert, Clock, HandHeart, MapPin, Pencil, PersonStanding, Printer, QrCode, Sparkles, Tent, UserRound, Users } from 'lucide-react';
 import { useSession } from '../lib/session';
@@ -19,7 +20,7 @@ type Detail = {
   vulnerability: { score: number; parts: { label: string; points: number }[] };
   ages: { label: string; count: number }[];
   residences: { id: number; camp: string; since: string; until: string | null; by: string | null }[];
-  members: { photo?: string | null; id: number; name: string; sex: string; age: number; birthDate: string | null; lifeStatus: string; joinedOn: string; nationalId: string | null; relation: string; maritalStatus: string | null; injury: string | null; disability: string | null; chronic: string | null; pregnant: boolean; orphan: boolean }[];
+  members: { photo?: string | null; id: number; name: string; sex: string; age: number; birthDate: string | null; lifeStatus: string; joinedOn: string; nationalId: string | null; relation: string; maritalStatus: string | null; injury: string | null; disability: string | null; chronic: string | null; nursing?: boolean; pregnant: boolean; orphan: boolean }[];
   deliveries: { id: number; at: string; method: string; project: string; aidType: AidType; unit: string; donor: string }[];
   openProjects: { id: number; name: string }[];
   polygamy: { husband: { name: string; nationalId: string; isThis: boolean }; isWife: boolean; others: { id: number; code: string; headName: string; size: number; camp: string; role: string }[]; hidden: number } | null;
@@ -105,7 +106,7 @@ export function HouseholdPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(240px,1fr))', gap: 10 }}>
           {members.map((m) => {
             const dead = m.lifeStatus === 'متوفى';
-            const tags = [m.lifeStatus !== 'حي' && <Pill key="l" tone={dead ? undefined : 'amber'}>{lifeLabel(m.lifeStatus, m.sex)}</Pill>, m.maritalStatus && m.maritalStatus !== 'أعزب' && <Pill key="m">{maritalLabel(m.maritalStatus, m.sex)}</Pill>, m.injury && <Pill key="j" tone="rose">{m.injury}</Pill>, m.disability && <Pill key="d" tone="rose">{m.disability}</Pill>, m.chronic && <Pill key="c" tone="amber">{m.chronic}</Pill>, m.pregnant && <Pill key="p" tone="violet">حامل</Pill>, m.orphan && <Pill key="o" tone="sky">يتيم</Pill>, m.age < 2 && <Pill key="i" tone="teal">رضيع</Pill>].filter(Boolean);
+            const tags = [m.lifeStatus !== 'حي' && <Pill key="l" tone={dead ? undefined : 'amber'}>{lifeLabel(m.lifeStatus, m.sex)}</Pill>, m.maritalStatus && m.maritalStatus !== 'أعزب' && <Pill key="m">{maritalLabel(m.maritalStatus, m.sex)}</Pill>, m.injury && <Pill key="j" tone="rose">{m.injury}</Pill>, m.disability && <Pill key="d" tone="rose">{m.disability}</Pill>, m.nursing && <Pill key="n" tone="violet">مرضعة</Pill>, m.chronic && <Pill key="c" tone="amber">{m.chronic}</Pill>, m.pregnant && <Pill key="p" tone="violet">حامل</Pill>, m.orphan && <Pill key="o" tone="sky">يتيم</Pill>, m.age < 2 && <Pill key="i" tone="teal">رضيع</Pill>].filter(Boolean);
             return (
               <details key={m.id} className={`member-card${dead ? ' dead' : ''}`}>
                 <summary>
@@ -144,14 +145,7 @@ export function HouseholdPage() {
         </Card>
       </div>
 
-      {polygamy && (
-        <Card title="تعدد الزوجات" hint={polygamy.isWife ? 'هذه أسرة زوجة: هي رب الأسرة وأبناؤها معها' : 'هذه أسرة الزوج: له أكثر من زوجة، لكل واحدة أسرة مستقلة'} Icon={Users} tone="violet">
-          <p style={{ margin: '0 0 10px' }}>الزوج: <b>{polygamy.husband.name || '—'}</b> · هوية <b className="mono">{polygamy.husband.nationalId}</b>{!polygamy.husband.isThis && !polygamy.others.some((o) => o.role === 'أسرة الزوج') && <span className="muted"> (لم تُسجَّل أسرته بعد)</span>}</p>
-          <div className="poly-fam">{polygamy.others.map((o) => <Link key={o.id} to={`/households/${o.id}`}><b>{o.headName}</b><small>{o.role} · {o.size} أفراد · {o.camp} · {o.code}</small></Link>)}</div>
-          {!!polygamy.hidden && <small className="muted">و{polygamy.hidden} أسرة أخرى في مخيمات خارج نطاقك.</small>}
-          {can(user?.role, 'households.write') && !h.deletedAt && <div style={{ marginTop: 10 }}><Link className="btn sm" to={`/households/new?husbandId=${polygamy.husband.nationalId}&husbandName=${encodeURIComponent(polygamy.husband.name)}&from=${h.id}`}><Users size={14} /> تسجيل زوجة أخرى لهذا الزوج</Link></div>}
-        </Card>
-      )}
+      {polygamy && <MarriageCard seed={h.id} currentId={h.id} canAdd={can(user?.role, 'households.write') && !h.deletedAt} />}
 
       {can(user?.role, 'portal.manage') && !h.deletedAt && <PortalCard id={h.id} />}
 

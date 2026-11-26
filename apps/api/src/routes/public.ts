@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { isProduction } from '../config.ts';
 import { prisma } from '../db.ts';
 import { notFound } from '../lib/errors.ts';
 import { campStats } from '../services/stats.ts';
@@ -8,6 +9,11 @@ import { campStats } from '../services/stats.ts';
  * returned: no names, ID numbers, phones or household positions ever leave through these routes.
  */
 export const publicRouter = Router();
+
+/** Whether this is a demo install (sample accounts exist and it is not production): the login page offers them only then. */
+publicRouter.get('/login-hints', async (_req, res) => {
+  res.json({ demo: !isProduction && !!(await prisma.user.findUnique({ where: { email: 'admin@iwaa.test' }, select: { id: true } })) });
+});
 
 publicRouter.get('/camps', async (_req, res) => {
   const camps = await prisma.camp.findMany({ where: { active: true }, include: { org: true, region: true }, orderBy: { id: 'asc' } });

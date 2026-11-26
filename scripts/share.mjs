@@ -6,7 +6,7 @@
  * The link works while this window stays open and changes every time. Ctrl+C stops it.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 
 const PORT = Number(process.env.PORT) || 4100;
 const cloudflared = ['C:\Program Files (x86)\cloudflared\cloudflared.exe', 'C:\Program Files\cloudflared\cloudflared.exe'].find((p) => existsSync(p)) ?? 'cloudflared';
@@ -33,6 +33,7 @@ const watch = (chunk) => {
   const url = String(chunk).match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)?.[0];
   if (url && !shown) {
     shown = true;
+    try { writeFileSync('field-link.txt', `${url}\n`); } catch { /* the link is also printed below */ }
     console.log(`\n✅ إيواء على الإنترنت الآن:\n\n   ${url}\n\nافتحه من أي جهاز (قد يحتاج الرابط دقيقة ليعمل أول مرة).\nاترك هذه النافذة مفتوحة؛ Ctrl+C للإيقاف. الرابط يتغيّر في كل مرة.\n`);
   }
 };

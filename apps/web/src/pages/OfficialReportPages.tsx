@@ -14,7 +14,8 @@ type Camp = { id: number; name: string; quota: number; accepted?: number; delive
 type Snap =
   | { kind: 'PROJECT'; generatedAt: string; project: { id: number; name: string; donor: string; aid: string; unit: string; stage: ProjectStage; startsAt: string; endsAt: string; note: string | null }; totals: { quota: number; delivered: number; pct: number; remaining: number; families: number; persons: number; camps: number }; camps: Camp[]; beneficiaries: { families: number; persons: number; femaleHeaded: number; disabled: number; orphans: number; pregnant: number; chronic: number; levels: Record<'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW', number> }; timeline: { weekStart: string; count: number }[]; methods: Record<string, number>; firstDeliveryAt: string | null; lastDeliveryAt: string | null }
   | { kind: 'PERIOD'; generatedAt: string; period: { from: string | null; to: string | null }; camps: { id: number; name: string }[]; totals: { projects: number; quota: number; delivered: number; pct: number; families: number; active: number }; byAid: { name: string; projects: number; quota: number; delivered: number }[]; byDonor: { name: string; projects: number; quota: number; delivered: number }[]; projects: { name: string; donor: string; aid: string; unit: string; stage: ProjectStage; startsAt: string; endsAt: string; quota: number; delivered: number; pct: number }[] };
-type Full = { id: number; code: string; verifyKey: string; kind: 'PROJECT' | 'PERIOD'; title: string; notes: string | null; issuedAt: string; revoked: boolean; by: { name: string; role: string } | null; snapshot: Snap };
+type ActSnap = { total: number; participants: number; photos: number; truncated: boolean; byKind: { kind: string; count: number }[]; items: { id: number; camp: string; kind: string; title: string; heldOn: string; participants: number | null; notes: string | null; photoCount: number; photos: number[] }[] };
+type Full = { id: number; code: string; verifyKey: string; kind: 'PROJECT' | 'PERIOD'; title: string; notes: string | null; issuedAt: string; revoked: boolean; by: { name: string; role: string } | null; snapshot: Snap & { activities?: ActSnap } };
 const LEVEL: Record<string, string> = { CRITICAL: 'حرجة', HIGH: 'مرتفعة', MEDIUM: 'متوسطة', LOW: 'منخفضة' };
 
 /** Issue an official, numbered report (one project, or a period across all aid) and see the ones already issued. */
@@ -25,8 +26,9 @@ export function OfficialReportsPage() {
   const projects = useQuery({ queryKey: ['official', 'projects'], queryFn: () => get<{ projects: { id: number; name: string; aid: string }[] }>('/official/projects') });
   const [kind, setKind] = useState<'PROJECT' | 'PERIOD'>('PROJECT');
   const [f, setF] = useState({ projectId: '', from: '', to: '', aid: '', title: '', notes: '' });
+  const [acts, setActs] = useState(true);
   const issue = useMutation({
-    mutationFn: () => post<{ id: number }>('/official', { kind, projectId: kind === 'PROJECT' ? Number(f.projectId) : undefined, from: f.from || undefined, to: f.to || undefined, aid: f.aid || undefined, title: f.title || undefined, notes: f.notes || undefined }),
+    mutationFn: () => post<{ id: number }>('/official', { kind, projectId: kind === 'PROJECT' ? Number(f.projectId) : undefined, from: f.from || undefined, to: f.to || undefined, aid: f.aid || undefined, title: f.title || undefined, includeActivities: acts, notes: f.notes || undefined }),
     onSuccess: (r) => { void qc.invalidateQueries({ queryKey: ['official'] }); nav(`/print/official/${r.id}`); },
   });
   const draft = useMutation({
@@ -57,6 +59,7 @@ export function OfficialReportsPage() {
           <label className="fld" style={{ gridColumn: '1 / -1' }}><span>عنوان التقرير (اختياري)</span><input className="inp" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} maxLength={200} placeholder="يُولَّد تلقائيًا إن تركته فارغًا" /></label>
           <label className="fld" style={{ gridColumn: '1 / -1' }}><span>ملاحظات تظهر في التقرير (اختياري) <Mic onText={(t) => setF((s) => ({ ...s, notes: joinText(s.notes, t) }))} /> <button type="button" className="mic" disabled={!ready || draft.isPending} onClick={() => draft.mutate()} title="يكتب مسودة من أرقام التقرير، وتراجعها وتعدّلها قبل الإصدار"><Sparkles size={14} /><span>{draft.isPending ? 'جارٍ الكتابة…' : 'اقتراح صياغة بالذكاء'}</span></button></span><textarea className="inp" rows={3} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} maxLength={1500} style={{ height: 'auto', padding: 10 }} placeholder="مثال: تحديات التوزيع، توصيات، شكر للجهة المانحة…" /></label>
         </div>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 12, fontSize: 13.5 }}><input type="checkbox" checked={acts} onChange={(e) => setActs(e.target.checked)} /> تضمين أنشطة المخيمات الموثّقة (مع صورها) خلال فترة التقرير</label>
         <div style={{ marginTop: 14, display: 'flex', gap: 10, alignItems: 'center' }}>
           <button className="btn pri" disabled={!ready || issue.isPending} onClick={() => issue.mutate()}><BadgeCheck size={16} /> {issue.isPending ? 'جارٍ الإصدار…' : 'إصدار وفتح للطباعة'}</button>
           <small className="muted">تُجمَّد الأرقام عند الإصدار: لو تغيّرت البيانات لاحقًا يبقى التقرير كما صدر.</small>
@@ -168,6 +171,32 @@ export function OfficialReportPrint() {
               <div><h2>حسب الجهة المانحة</h2><table className="or-t"><tbody>{s.byDonor.map((g) => <tr key={g.name}><td>{g.name}</td><td>{N(g.delivered)} من {N(g.quota)}</td></tr>)}</tbody></table></div>
             </div>
           </>
+        )}
+
+        {s.activities && (
+          <section className="or-acts">
+            <h2>الأنشطة والفعاليات الموثّقة خلال الفترة</h2>
+            <section className="or-kpis">
+              <div><span>عدد الأنشطة</span><b>{N(s.activities.total)}</b></div>
+              <div><span>المشاركون</span><b>{N(s.activities.participants)}</b><small>مجموع الحضور المسجَّل</small></div>
+              <div><span>صور التوثيق</span><b>{N(s.activities.photos)}</b></div>
+              <div><span>أكثر الأنواع</span><b style={{ fontSize: 15 }}>{s.activities.byKind[0]?.kind ?? '—'}</b><small>{s.activities.byKind[0] ? `${N(s.activities.byKind[0].count)} نشاط` : ''}</small></div>
+            </section>
+            <table className="or-t"><thead><tr><th>التاريخ</th><th>النوع</th><th>النشاط</th><th>المخيم</th><th>المشاركون</th></tr></thead><tbody>
+              {s.activities.items.map((a) => <tr key={a.id}><td>{dateAr(a.heldOn)}</td><td>{a.kind}</td><td>{a.title}</td><td>{a.camp}</td><td>{a.participants != null ? N(a.participants) : '—'}</td></tr>)}
+            </tbody></table>
+            {s.activities.truncated && <p className="or-note-small">يعرض الجدول أول {s.activities.items.length} نشاطًا من {N(s.activities.total)}.</p>}
+            {s.activities.items.some((a) => a.photos.length) && (
+              <div className="or-photos">
+                {s.activities.items.filter((a) => a.photos.length).map((a) => (
+                  <figure key={a.id}>
+                    <div>{a.photos.map((p) => <img key={p} src={`/api/v1/activities/photos/${p}`} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} />)}</div>
+                    <figcaption>{a.title} · {dateAr(a.heldOn)}</figcaption>
+                  </figure>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
         {r.notes && <><h2>ملاحظات</h2><p className="or-notes">{r.notes}</p></>}

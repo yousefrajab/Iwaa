@@ -8,14 +8,14 @@ import { photoUrl } from '../lib/photos.ts';
 export const authRouter = Router();
 
 authRouter.post('/login', async (req, res) => {
-  const { email, password } = loginSchema.parse(req.body);
+  const { email, password, remember } = loginSchema.parse(req.body);
   const user = await prisma.user.findUnique({ where: { email }, include: { org: true, camp: true, supervised: { include: { camp: { select: { id: true, name: true } } } } } });
   if (!user || !(await verifyPassword(password, user.passwordHash))) throw new HttpError(401, 'البريد أو كلمة المرور غير صحيحة.');
   if (user.approval === 'PENDING') throw new HttpError(403, 'حسابك بانتظار موافقة أدمن المنصة. سنفعّله حال الموافقة.');
   if (user.approval === 'REJECTED') throw new HttpError(403, 'لم تتم الموافقة على طلب انضمامك. تواصل مع إدارة المنصة.');
   if (!user.active) throw new HttpError(401, 'هذا الحساب معطّل. تواصل مع إدارة المنصة.');
-  setSession(res, user.id);
-  await prisma.auditLog.create({ data: { userId: user.id, action: 'login', entity: 'user', entityId: user.id } });
+  setSession(res, user.id, !!remember);
+  await prisma.auditLog.create({ data: { userId: user.id, action: 'login', ...(remember ? { data: { remember: true } } : {}), entity: 'user', entityId: user.id } });
   res.json({ user: present(user) });
 });
 

@@ -71,13 +71,18 @@ export async function readTable(buf: Buffer, fileName: string): Promise<{ header
   await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
   // The first sheet people see (templates keep a hidden sheet of drop-down values).
   const ws = wb.worksheets.find((w) => w.state === 'visible') ?? wb.worksheets[0];
-  if (!ws) return { headers: [], rows: [] };
+  return ws ? tableOf(ws) : { headers: [], rows: [] };
+}
+
+type Table = { headers: string[]; rows: { row: number; values: Record<string, string> }[] };
+
+function tableOf(ws: ExcelJS.Worksheet): Table {
   let headerRow = 1;
   // Skip a title row if the template's first row is a merged title.
   if (ws.getRow(1).cellCount <= 1 && ws.getRow(2).cellCount > 1) headerRow = 2;
   const headers: string[] = [];
   ws.getRow(headerRow).eachCell((c, col) => { headers[col - 1] = cellText(c.value).trim(); });
-  const rows: { row: number; values: Record<string, string> }[] = [];
+  const rows: Table['rows'] = [];
   ws.eachRow((r, n) => {
     if (n <= headerRow) return;
     const values: Record<string, string> = {};
@@ -86,6 +91,13 @@ export async function readTable(buf: Buffer, fileName: string): Promise<{ header
     if (any) rows.push({ row: n, values });
   });
   return { headers, rows };
+}
+
+/** Every visible sheet of an .xlsx by its name (for templates with linked sheets). */
+export async function readSheets(buf: Buffer): Promise<Record<string, Table>> {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
+  return Object.fromEntries(wb.worksheets.filter((w) => w.state === 'visible').map((w) => [w.name, tableOf(w)]));
 }
 
 function cellText(v: ExcelJS.CellValue): string {

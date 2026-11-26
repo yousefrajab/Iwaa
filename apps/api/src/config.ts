@@ -24,4 +24,12 @@ if (!parsed.success) {
   process.exit(1);
 }
 export const config = parsed.data;
+
+// A real installation must not run with the sample secret, and must never invent deliveries.
+if (parsed.data.NODE_ENV === 'production') {
+  const bad: string[] = [];
+  if (/change-me|example|secret|password/i.test(parsed.data.JWT_SECRET)) bad.push('JWT_SECRET ما زال قيمة افتراضية: ولّد قيمة عشوائية طويلة جديدة.');
+  if (parsed.data.LIVE_DEMO) bad.push('LIVE_DEMO=true غير مسموح في الإنتاج لأنه يولّد تسليمات وهمية. اجعله false.');
+  if (bad.length) { console.error(['إعدادات الإنتاج غير آمنة:', ...bad.map((b) => ' - ' + b)].join(String.fromCharCode(10))); process.exit(1); }
+}
 export const isProduction = config.NODE_ENV === 'production';

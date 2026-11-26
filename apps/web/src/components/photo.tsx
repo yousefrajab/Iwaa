@@ -51,3 +51,23 @@ export function PhotoEditor({ name, photo, size = 110, onChange }: { name: strin
     </div>
   );
 }
+
+/** Shrinks a phone photo (several MB) to at most `max` px on its longest side and returns a JPEG, keeping its shape. */
+export async function resizeToJpeg(file: File, max = 1600): Promise<Blob> {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' } as ImageBitmapOptions).catch(() => null);
+  if (!bmp) throw new Error('تعذّر قراءة هذه الصورة. جرّب صورة JPG أو PNG.');
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement('canvas');
+  cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+  cv.getContext('2d')!.drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close();
+  return new Promise((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('تعذّر تجهيز الصورة.'))), 'image/jpeg', 0.82));
+}
+
+/** Sends one activity photo (already shrunk) and returns its id. */
+export async function postActivityPhoto(activityId: number, blob: Blob, caption = '') {
+  const r = await fetch(`/api/v1/activities/${activityId}/photos${caption ? `?caption=${encodeURIComponent(caption)}` : ''}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new ApiError(r.status, d.error ?? 'تعذّر رفع الصورة.');
+  return d as { id: number };
+}

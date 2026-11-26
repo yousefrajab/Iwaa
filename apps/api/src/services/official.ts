@@ -52,6 +52,28 @@ export async function periodSnapshot(camps: number[], from: string | undefined, 
   };
 }
 
+/**
+ * The camps' documented activities in the report's period (what happened beside the aid): totals, by kind, and the
+ * list with up to three photo ids each. The photos themselves stay in the checked photo store, not in the snapshot.
+ */
+export async function activitiesSnapshot(camps: number[], from: string | null | undefined, to: string | null | undefined) {
+  const day = (d: string, end = false) => new Date(`${d.slice(0, 10)}T${end ? '23:59:59' : '00:00:00'}Z`);
+  const where = { deletedAt: null, campId: { in: camps }, ...(from || to ? { heldOn: { ...(from ? { gte: day(from) } : {}), ...(to ? { lte: day(to, true) } : {}) } } : {}) };
+  const LIMIT = 40;
+  const [total, rows, agg, kinds, photos] = await Promise.all([
+    prisma.activity.count({ where }),
+    prisma.activity.findMany({ where, orderBy: [{ heldOn: 'asc' }, { id: 'asc' }], take: LIMIT, include: { camp: { select: { name: true } }, photos: { orderBy: { id: 'asc' }, select: { id: true } } } }),
+    prisma.activity.aggregate({ where, _sum: { participants: true } }),
+    prisma.activity.groupBy({ by: ['kind'], where, _count: { _all: true }, orderBy: { _count: { kind: 'desc' } } }),
+    prisma.activityPhoto.count({ where: { activity: where } }),
+  ]);
+  return {
+    total, participants: agg._sum.participants ?? 0, photos, truncated: total > LIMIT,
+    byKind: kinds.map((k) => ({ kind: k.kind, count: k._count._all })),
+    items: rows.map((a) => ({ id: a.id, camp: a.camp.name, kind: a.kind, title: a.title, heldOn: a.heldOn.toISOString().slice(0, 10), participants: a.participants, notes: a.notes ? a.notes.slice(0, 300) : null, photoCount: a.photos.length, photos: a.photos.slice(0, 3).map((p) => p.id) })),
+  };
+}
+
 /** The next report number: IWR-2026-0001, IWR-2026-0002 … */
 export async function nextCode() {
   const year = new Date().getFullYear();

@@ -114,6 +114,7 @@ model Camp {
   sections    CampSection[]
   staff       CampStaff[]
   complaints  Complaint[]
+  activities  Activity[]
   reports     OversightReport[]
   transactions CampTransaction[]
   intakes     AidIntake[]
@@ -147,6 +148,7 @@ model User {
   camp         Camp?         @relation(fields: [campId], references: [id])
   deliveries   Delivery[]
   audits       AuditLog[]
+  activities   Activity[]
   registered   Household[]   @relation("HouseholdCreatedBy")
   residences   Residence[]   @relation("ResidenceBy")
   imports      ImportBatch[]
@@ -194,6 +196,8 @@ model Household {
   shelterUnit    String?      @db.VarChar(40)
   latitude       Float
   longitude      Float
+  /// True while the tent's position is only a placeholder inside the camp (imported / registered without GPS): the section then comes from what was declared, not from the map. Cleared when the tent is placed at its real spot.
+  approxPosition Boolean      @default(false)
   verification   Verification @default(VERIFIED)
   /// Whether the family lives in the camp; families registered with the camp but living outside it say why (their role).
   residesInCamp  Boolean      @default(true)
@@ -396,6 +400,8 @@ model Person {
   disability  String?   @db.VarChar(200)
   chronic     String?   @db.VarChar(200)
   pregnant    Boolean   @default(false)
+  /// Derived from the family (a child of 18 months or less): refreshed on every save and daily; never typed.
+  nursing     Boolean   @default(false)
   orphan      Boolean   @default(false)
   /// A photo taken at the camp (stored on disk) to recognise the person at hand-over.
   photoAt     DateTime?
@@ -798,4 +804,34 @@ model IssuedReport {
   revokedAt  DateTime?
 
   @@index([issuedAt])
+}
+
+/// Something done in a camp (awareness session, kids' activity, health day, clean-up…), documented with notes and photos.
+model Activity {
+  id           Int             @id @default(autoincrement())
+  campId       Int
+  kind         String          @db.VarChar(30)
+  title        String          @db.VarChar(160)
+  heldOn       DateTime        @db.Date
+  participants Int?
+  notes        String?         @db.VarChar(2000)
+  createdById  Int
+  createdAt    DateTime        @default(now())
+  deletedAt    DateTime?
+  camp         Camp            @relation(fields: [campId], references: [id], onDelete: Cascade)
+  createdBy    User            @relation(fields: [createdById], references: [id])
+  photos       ActivityPhoto[]
+
+  @@index([campId, heldOn])
+}
+
+/// A photo of an activity; the image itself lives on disk (uploads/activities), not in the database.
+model ActivityPhoto {
+  id         Int      @id @default(autoincrement())
+  activityId Int
+  caption    String?  @db.VarChar(160)
+  createdAt  DateTime @default(now())
+  activity   Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([activityId])
 }

@@ -11,9 +11,9 @@ import { flash } from '../lib/live';
 import { enqueueFamily, getQueued, isNetworkError, removeFamily } from '../lib/offlineFamilies';
 import type { Family } from './CivilPage';
 
-type Camp = { id: number; name: string; latitude: number; longitude: number; boundary: GeoJSON.Polygon };
+type Camp = { id: number; name: string; latitude: number; longitude: number; boundary: GeoJSON.Polygon; sections?: { id: number; name: string; color: string }[] };
 type Member = { id?: number; name: string; sex: 'M' | 'F' | ''; birthDate: string; birthYear: string; lifeStatus: string; relation: string; nationalId: string; maritalStatus: string; injury: string; disability: string; chronic: string; pregnant: boolean; orphan: boolean };
-type Form = { campId: string; headName: string; headNationalId: string; phone: string; altPhone: string; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string; shelterUnit: string; residesInCamp: boolean; outsideRole: string; outsideNote: string; members: Member[] };
+type Form = { campId: string; sectionId: string; headName: string; headNationalId: string; phone: string; altPhone: string; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string; shelterUnit: string; residesInCamp: boolean; outsideRole: string; outsideNote: string; members: Member[] };
 type Loaded = {
   household: { camp: { id: number }; headName: string; nationalId: string; phone: string; altPhone: string | null; femaleHeaded: boolean; noIncome: boolean; origin: string; displacedOn: string | null; shelterUnit: string | null; latitude: number; longitude: number; residesInCamp: boolean; outsideRole: string | null; outsideNote: string | null; polygamous?: boolean; husbandName?: string | null; husbandNationalId?: string | null };
   members: { id: number; name: string; sex: string; birthYear: number; birthDate: string | null; lifeStatus: string; relation: string; nationalId: string | null; maritalStatus: string | null; injury: string | null; disability: string | null; chronic: string | null; pregnant: boolean; orphan: boolean }[];
@@ -61,7 +61,7 @@ function HouseholdFormInner() {
   // Reopening a family kept on the device (to correct it): the form comes back exactly as it was.
   const draftId = params.get('draft');
   const draft = draftId ? (getQueued(draftId)?.snapshot as { form: Form; tent: [number, number] | null; kind: 'normal' | 'husband' | 'wife'; husband: { name: string; id: string }; another: boolean } | undefined) : undefined;
-  const [form, setForm] = useState<Form | null>(editing ? null : draft?.form ?? { campId: '', headName: '', headNationalId: params.get('nid')?.replace(/\D/g, '').slice(0, 9) ?? '', phone: '', altPhone: '', femaleHeaded: false, noIncome: true, origin: '', displacedOn: '', shelterUnit: '', residesInCamp: true, outsideRole: '', outsideNote: '', members: [blankMember('رب الأسرة')] });
+  const [form, setForm] = useState<Form | null>(editing ? null : draft?.form ?? { campId: '', sectionId: '', headName: '', headNationalId: params.get('nid')?.replace(/\D/g, '').slice(0, 9) ?? '', phone: '', altPhone: '', femaleHeaded: false, noIncome: true, origin: '', displacedOn: '', shelterUnit: '', residesInCamp: true, outsideRole: '', outsideNote: '', members: [blankMember('رب الأسرة')] });
   const [tent, setTent] = useState<[number, number] | null>(draft?.tent ?? null);
   // Polygamy: a normal family, the husband's household (he is its head), or a wife's household (she is the head; he is only named).
   const [kind, setKind] = useState<'normal' | 'husband' | 'wife'>(draft?.kind ?? (params.get('husbandId') ? 'wife' : 'normal'));
@@ -73,10 +73,10 @@ function HouseholdFormInner() {
 
   if (editing && !form && existing.data) {
     const h = existing.data.household;
-    setForm({ campId: String(h.camp.id), headName: h.headName, headNationalId: h.nationalId, phone: h.phone, altPhone: h.altPhone ?? '', femaleHeaded: h.femaleHeaded, noIncome: h.noIncome, origin: h.origin, displacedOn: h.displacedOn?.slice(0, 10) ?? '', shelterUnit: h.shelterUnit ?? '', residesInCamp: h.residesInCamp ?? true, outsideRole: h.outsideRole ?? '', outsideNote: h.outsideNote ?? '',
+    setForm({ campId: String(h.camp.id), sectionId: String((h as { sectionId?: number | null }).sectionId ?? ''), headName: h.headName, headNationalId: h.nationalId, phone: h.phone, altPhone: h.altPhone ?? '', femaleHeaded: h.femaleHeaded, noIncome: h.noIncome, origin: h.origin, displacedOn: h.displacedOn?.slice(0, 10) ?? '', shelterUnit: h.shelterUnit ?? '', residesInCamp: h.residesInCamp ?? true, outsideRole: h.outsideRole ?? '', outsideNote: h.outsideNote ?? '',
       members: existing.data.members.map((m) => ({ id: m.id, name: m.name, sex: m.sex as 'M' | 'F', birthDate: m.birthDate?.slice(0, 10) ?? '', birthYear: String(m.birthYear), lifeStatus: m.lifeStatus, relation: m.relation, nationalId: m.nationalId ?? '', maritalStatus: m.maritalStatus ?? '', injury: m.injury ?? '', disability: m.disability ?? '', chronic: m.chronic ?? '', pregnant: m.pregnant, orphan: m.orphan })) });
     setTent([h.latitude, h.longitude]);
-    setKind(h.husbandNationalId ? 'wife' : h.polygamous ? 'husband' : 'normal');
+    setKind(h.husbandNationalId ? 'wife' : h.polygamous && existing.data.members.some((m) => m.relation === 'رب الأسرة' && m.sex === 'M') ? 'husband' : 'normal');
     setHusband({ name: h.husbandName ?? '', id: h.husbandNationalId ?? '' });
   }
 
@@ -97,7 +97,7 @@ function HouseholdFormInner() {
         return { queued: qid } as { queued: string };
       }
     },
-    onSuccess: (d: { household?: { id: number; headName?: string }; queued?: string; created?: boolean; was?: string | null; missing?: number }) => {
+    onSuccess: (d: { household?: { id: number; headName?: string }; queued?: string; created?: boolean; was?: string | null; missing?: number; husbandMoved?: { husband: string; from: { headName: string }; to: { headName: string } } | null }) => {
       if (draftId) removeFamily(draftId);
       if (d.queued || !d.household) { flash('warn', 'حُفظت الأسرة على الجهاز', 'لا يوجد اتصال الآن: ستُرسل تلقائيًا عند عودته، وتجدها في «أسر محفوظة على الجهاز».'); nav('/offline'); return; }
       const name = d.household.headName ?? '';
@@ -105,6 +105,7 @@ function HouseholdFormInner() {
       if (d.created) flash('ok', `تمت إضافة أسرة ${name}`, 'بانتظار اعتماد عضو رقابة المخيم.', link);
       else if (d.was === 'VERIFIED' || d.was === 'REJECTED') flash('ok', `تم تعديل أسرة ${name}`, `كانت ${d.was === 'VERIFIED' ? 'معتمدة' : 'مرفوضة'}، وعادت بانتظار اعتماد عضو الرقابة من جديد.`, link);
       else flash('ok', `تم حفظ تعديلات أسرة ${name}`, 'ما زالت بانتظار اعتماد عضو الرقابة.', link);
+      if (d.husbandMoved) setTimeout(() => flash('ok', 'نُقل الزوج تلقائيًا', `سُجّل «${d.husbandMoved!.husband}» فردًا في أسرة ${d.husbandMoved!.to.headName} (الأقل عددًا)، وصار مذكورًا فقط في أسرة ${d.husbandMoved!.from.headName}.`, link), 400);
       if (d.missing) setTimeout(() => flash('warn', `بيانات ناقصة (${d.missing})`, 'لا يمكن اعتماد الأسرة قبل استكمالها — افتحها واستكمل الناقص.', `${link}/edit?fix=1`), 700);
       void qc.invalidateQueries();
       // Polygamy: carry straight on to the next wife, with the husband already filled in.
@@ -124,7 +125,7 @@ function HouseholdFormInner() {
   const onFile = useMemo(() => new Set(existing.data ? [existing.data.household.nationalId, ...existing.data.members.map((m) => m.nationalId).filter((x): x is string => !!x)] : []), [existing.data]);
   // The husband of a wife's household: is he already registered (as a head or a member)? Then the two link automatically.
   const hid = kind === 'wife' && /^\d{9}$/.test(husband.id) ? husband.id : '';
-  const hLookup = useQuery({ queryKey: ['husband-lookup', hid], queryFn: () => get<{ households: { id: number; code: string; headName: string; camp: string; isWife?: boolean }[] }>(`/households?q=${hid}`), enabled: !!hid });
+  const hLookup = useQuery({ queryKey: ['husband-lookup', hid], queryFn: () => get<{ households: { id: number; code: string; headName: string; camp: string; size: number; isWife?: boolean }[] }>(`/households?q=${hid}`), enabled: !!hid });
   const husbandHit = hLookup.data?.households.find((x) => !x.isWife && x.id !== Number(id)) ?? null;
   const husbandKnown = !!husbandHit;
   // A brand-new wife's household starts from the camp and origin of the husband's household.
@@ -162,6 +163,7 @@ function HouseholdFormInner() {
   };
   const preview = useMemo(() => (form ? vulnerability({ femaleHeaded: form.femaleHeaded, noIncome: form.noIncome, daysSinceAid: null, members: derived.filter((m) => m.birthYear).map((m) => ({ ...m, age: ageOf(m) })) }) : null), [form, derived]);
   const camp = opts.data?.camps.find((c) => String(c.id) === form?.campId);
+  const sections = camp?.sections ?? [];
   if (opts.isError) return <ErrorBox error={opts.error} />;
   if (!form || !opts.data) return <Skeleton h={500} />;
 
@@ -208,12 +210,13 @@ function HouseholdFormInner() {
     e.preventDefault();
     setFieldErrors({});
     setTried(true);
+    if (sections.length && !editing && !form.sectionId) { setFieldErrors({ sectionId: 'اختر القاطع' }); document.getElementById('section-pick')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (!form.campId) { setFieldErrors({ campId: 'اختر المخيم' }); document.getElementById('camp-pick')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (review.errors.length) { window.setTimeout(() => document.getElementById('review')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); return; }
     const head = form.members.find((m) => m.relation === 'رب الأسرة');
     save.mutate({
-      ...form, husbandName: kind === 'wife' ? husband.name.trim() : null, husbandNationalId: kind === 'wife' ? husband.id : null, headName: head?.name || form.headName, campId: Number(form.campId), altPhone: form.altPhone || null, latitude: tent?.[0], longitude: tent?.[1],
-      members: form.members.map((m, i) => ({ ...m, relation: m.relation || relationFor(m, i), birthYear: yearOfMember(m), birthDate: m.birthDate || null, nationalId: m.relation === 'رب الأسرة' ? form.headNationalId : m.nationalId || null, maritalStatus: kind === 'husband' && m.relation === 'رب الأسرة' ? 'متعدد الزوجات' : m.maritalStatus || null, injury: m.injury || null, disability: m.disability || null, chronic: m.chronic || null })),
+      ...form, sectionId: form.sectionId ? Number(form.sectionId) : null, husbandName: kind === 'wife' ? husband.name.trim() : null, husbandNationalId: kind === 'wife' ? husband.id : null, headName: head?.name || form.headName, campId: Number(form.campId), altPhone: form.altPhone || null, latitude: tent?.[0], longitude: tent?.[1],
+      members: form.members.map((m, i) => ({ ...m, relation: m.relation || relationFor(m, i), birthYear: yearOfMember(m), birthDate: m.birthDate || null, nationalId: m.relation === 'رب الأسرة' ? form.headNationalId : m.nationalId || null, maritalStatus: (kind === 'husband' || kind === 'wife') && m.relation === 'رب الأسرة' ? 'متعدد الزوجات' : m.maritalStatus || null, injury: m.injury || null, disability: m.disability || null, chronic: m.chronic || null })),
     });
   };
 
@@ -228,7 +231,8 @@ function HouseholdFormInner() {
       <div className="grid g-21">
         <Card title="رب الأسرة وبيانات السكن" Icon={UserRound} tone="sky">
           <div className="fgrid">
-            {opts.data.camps.length > 1 && <F label="المخيم *">{<select id="camp-pick" className="inp" value={form.campId} onChange={(e) => { set('campId', e.target.value); setTent(null); }} required><option value="">اختر المخيم</option>{opts.data.camps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}{err('campId')}</F>}
+            {opts.data.camps.length > 1 && <F label="المخيم *">{<select id="camp-pick" className="inp" value={form.campId} onChange={(e) => { setForm({ ...form, campId: e.target.value, sectionId: '' }); setTent(null); }} required><option value="">اختر المخيم</option>{opts.data.camps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}{err('campId')}</F>}
+            {sections.length > 0 && <F label={`القاطع${editing ? '' : ' *'}`}><select id="section-pick" className="inp" value={form.sectionId} onChange={(e) => set('sectionId', e.target.value)} required={!editing}><option value="">اختر القاطع</option>{sections.map((x) => <option key={x.id} value={x.id}>القاطع {x.name}</option>)}</select>{err('sectionId')}</F>}
             <F label="رقم هوية رب الأسرة *"><input className="inp mono" inputMode="numeric" maxLength={9} value={form.headNationalId} onChange={(e) => set('headNationalId', e.target.value.replace(/\D/g, ''))} required />{err('headNationalId')}</F>
             <F label="الجوال الأساسي *"><input className="inp mono" inputMode="tel" placeholder="0599123456" maxLength={10} value={form.phone} onChange={(e) => set('phone', e.target.value.replace(/\D/g, ''))} required />{err('phone')}</F>
             <F label="جوال بديل"><input className="inp mono" inputMode="tel" placeholder="اختياري" maxLength={10} value={form.altPhone} onChange={(e) => set('altPhone', e.target.value.replace(/\D/g, ''))} />{err('altPhone')}</F>
@@ -269,11 +273,8 @@ function HouseholdFormInner() {
       </div>
 
       {kind !== 'wife' ? (
-        <Card title="تعدد الزوجات" Icon={Users} tone="violet">
-          <label className="poly-check" style={{ fontSize: 15 }}>
-            <input type="checkbox" checked={kind === 'husband'} onChange={(e) => setKind(e.target.checked ? 'husband' : 'normal')} />
-            الزوج (رب الأسرة) متزوج بأكثر من زوجة
-          </label>
+        <Card title="تعدد الزوجات" hint="اختر ما ينطبق على هذه الأسرة" Icon={Users} tone="violet">
+          <PolyPick kind={kind} set={setKind} />
           {kind === 'husband' && (
             <div className="poly-note">
               <p>سجّل هنا الزوج مع <b>زوجته الأولى وأبنائها</b> فقط. بعد الحفظ يفتح لك مباشرة <b>نموذج الزوجة الثانية</b> (أسرة مستقلة بأبنائها) وتُربط بالزوج تلقائيًا. وعند البحث بهوية الزوج تظهر كل أسره.</p>
@@ -281,14 +282,16 @@ function HouseholdFormInner() {
           )}
         </Card>
       ) : (
-        <Card title={`تسجيل زوجة للزوج: ${husband.name || '—'}`} hint="هذه أسرة الزوجة (هي رب الأسرة وأبناؤها منه معها). لا تكتب الزوج ضمن الأفراد، فهو مربوط تلقائيًا" Icon={Users} tone="violet">
+        <Card title={`أسرة زوجة ضمن تعدد الزوجات${husband.name ? ` — زوجها: ${husband.name}` : ''}`} hint="الزوجة هي رب الأسرة وأبناؤها معها. لا تكتب الزوج ضمن الأفراد: يُذكر هنا فقط، ويُربط بزوجاته الأخريات برقم هويته" Icon={Users} tone="violet">
+          <PolyPick kind={kind} set={setKind} />
           <div className="fgrid">
             <F label="اسم الزوج *"><input className="inp" value={husband.name} onChange={(e) => setHusband({ ...husband, name: e.target.value })} placeholder="الاسم الرباعي" /></F>
             <F label="رقم هوية الزوج *"><input className="inp mono" inputMode="numeric" maxLength={9} value={husband.id} onChange={(e) => setHusband({ ...husband, id: e.target.value.replace(/\D/g, '') })} /></F>
           </div>
           {hid && (hLookup.isLoading ? <small className="muted">جارٍ البحث عن الزوج…</small> : husbandHit
             ? <div className="poly-hit ok"><CheckCircle2 size={16} /> مربوطة بأسرة الزوج <b>{husbandHit.headName}</b> ({husbandHit.code} — {husbandHit.camp}).</div>
-            : <div className="poly-hit"><CircleAlert size={16} /> الزوج غير مسجّل بعد؛ تُربط به تلقائيًا عند تسجيل أسرته.</div>)}
+            : <div className="poly-hit"><CircleAlert size={16} /> الزوج غير مسجّل بعد؛ تُربط به تلقائيًا عند تسجيله فردًا في أسرة زوجته الأخرى.</div>)}
+          {husbandHit && husbandHit.size - 1 > form.members.length && <div className="poly-hit"><CircleAlert size={16} /> القاعدة أن يُسجَّل الزوج فردًا في الأسرة الأقل عددًا. أسرة زوجته الأخرى ({husbandHit.size} أفراد بما فيهم الزوج) أكبر من هذه الأسرة ({form.members.length} أفراد)، لذلك سيُنقل الزوج تلقائيًا إلى هذه الأسرة عند الحفظ، ويبقى مذكورًا في الأخرى فقط.</div>}
           {!editing && <label className="poly-check" style={{ marginTop: 10 }}><input type="checkbox" checked={another} onChange={(e) => setAnother(e.target.checked)} /> للزوج زوجة أخرى: افتح لي نموذجها بعد الحفظ</label>}
         </Card>
       )}
@@ -367,6 +370,20 @@ function HouseholdFormInner() {
  * Several choices at once (a person can have more than one illness). «أخرى» opens a short note;
  * the value is stored as one text, e.g. «سكري، ضغط، أخرى: نقص مناعة».
  */
+/** The three kinds of family: an ordinary one, the husband's (he is the head, with his first wife), or a wife's own household in a polygamous marriage. */
+function PolyPick({ kind, set }: { kind: 'normal' | 'husband' | 'wife'; set: (k: 'normal' | 'husband' | 'wife') => void }) {
+  const opts: ['normal' | 'husband' | 'wife', string, string][] = [
+    ['normal', 'أسرة عادية', 'الزوج، إن وُجد، يُسجَّل ضمن الأفراد. وإن كان له زوجة أخرى مسجّلة بهويته يُربطان تلقائيًا'],
+    ['wife', 'الزوج متزوج بأكثر من زوجة وهو مسجّل في أسرة زوجته الأخرى', 'اكتب اسمه وهويته فقط. ينقله النظام تلقائيًا ليكون فردًا في أسرة زوجاته الأقل عددًا'],
+    ...(kind === 'husband' ? ([['husband', 'الزوج رب الأسرة (نمط قديم)', 'يُسجَّل مع زوجته الأولى، ثم تُضاف باقي زوجاته']] as ['husband', string, string][]) : []),
+  ];
+  return (
+    <div className="poly-pick" role="radiogroup" aria-label="نوع الأسرة بالنسبة لتعدد الزوجات">
+      {opts.map(([k, t, d]) => <button type="button" key={k} role="radio" aria-checked={kind === k} className={kind === k ? 'on' : ''} onClick={() => set(k)}><b>{t}</b><span>{d}</span></button>)}
+    </div>
+  );
+}
+
 function MultiPick({ label, options, value, onChange, tone }: { label: string; options: readonly string[]; value: string; onChange: (v: string) => void; tone: 'rose' | 'violet' | 'amber' }) {
   const parts = splitMulti(value);
   const other = parts.find((p) => p.startsWith('أخرى'));

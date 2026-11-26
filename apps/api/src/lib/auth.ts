@@ -8,7 +8,7 @@ import type { Prisma, Role } from '../generated/prisma/client.ts';
 import { HttpError } from './errors.ts';
 
 export const COOKIE = 'iwaa_session';
-const SESSION_HOURS = 12;
+const SESSION_HOURS = 12, REMEMBER_HOURS = 30 * 24;
 
 export type SessionUser = { id: number; name: string; email: string; role: Role; orgId: number | null; campId: number | null; campIds: number[] };
 declare module 'express-serve-static-core' { interface Request { user?: SessionUser } }
@@ -29,9 +29,10 @@ export async function verifyPassword(pw: string, stored: string) {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-export function setSession(res: Response, userId: number) {
-  const token = jwt.sign({ sub: String(userId) }, config.JWT_SECRET, { expiresIn: `${SESSION_HOURS}h` });
-  res.cookie(COOKIE, token, { httpOnly: true, secure: isProduction, sameSite: 'lax', path: '/', maxAge: SESSION_HOURS * 3600_000 });
+export function setSession(res: Response, userId: number, remember = false) {
+  const hours = remember ? REMEMBER_HOURS : SESSION_HOURS;
+  const token = jwt.sign({ sub: String(userId) }, config.JWT_SECRET, { expiresIn: `${hours}h` });
+  res.cookie(COOKIE, token, { httpOnly: true, secure: isProduction, sameSite: 'lax', path: '/', maxAge: hours * 3600_000 });
 }
 export const clearSession = (res: Response) => res.clearCookie(COOKIE, { path: '/' });
 

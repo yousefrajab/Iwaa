@@ -13,7 +13,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "db:setup": "npm run db:push -w @iwaa/api && npm run db:seed -w @iwaa/api",
     "dev:phone": "npm run dev:phone --workspace=web",
-    "share": "node scripts/share.mjs"
+    "share": "node scripts/share.mjs",
+    "fresh": "npm run db:push -w @iwaa/api && npm run init:clean -w @iwaa/api --"
   },
   "engines": {
     "node": ">=22"

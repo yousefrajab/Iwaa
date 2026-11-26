@@ -1,9 +1,10 @@
-import { areaSqm, can, pointInPolygon, polygonSchema, ROLE_LABEL, sectionSchema, staffSchema } from '@iwaa/shared';
+import { areaSqm, campSchema, can, distanceToPolygonM, OUTSIDE_TOLERANCE_M, polygonSchema, ROLE_LABEL, sectionSchema, staffSchema } from '@iwaa/shared';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db.ts';
 import { allow, campScope, type SessionUser } from '../lib/auth.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
+import { reseatApprox } from '../services/derived.ts';
 import { campMonitors, reassignSections } from '../services/geo.ts';
 import { notify } from '../services/notify.ts';
 import { campStats } from '../services/stats.ts';
@@ -22,6 +23,47 @@ campsRouter.get('/', async (req, res) => {
   });
 });
 
+/** The single hidden organization every camp belongs to (the platform works as one body; organizations are not shown). */
+async function defaultOrg() {
+  return (await prisma.organization.findFirst({ orderBy: { id: 'asc' } })) ?? prisma.organization.create({ data: { name: 'المنصة', short: 'إيو', color: '#0E9F75' } });
+}
+async function regionOf(name: string, governorate: string) {
+  return (await prisma.region.findFirst({ where: { name, governorate } })) ?? prisma.region.create({ data: { name, governorate } });
+}
+/** A small square (≈ 120 m) around the chosen point, so the camp shows on the map until its real outline is drawn. */
+function startBoundary(lat: number, lng: number) {
+  const dLat = 60 / 111320, dLng = 60 / (111320 * Math.cos((lat * Math.PI) / 180));
+  return { type: 'Polygon', coordinates: [[[lng - dLng, lat - dLat], [lng + dLng, lat - dLat], [lng + dLng, lat + dLat], [lng - dLng, lat + dLat], [lng - dLng, lat - dLat]]] };
+}
+
+campsRouter.post('/', allow('camps.manage'), async (req, res) => {
+  const b = campSchema.parse(req.body);
+  if (await prisma.camp.findFirst({ where: { name: b.name } })) throw new HttpError(409, `يوجد مخيم باسم «${b.name}».`);
+  const [org, region] = await Promise.all([defaultOrg(), regionOf(b.region, b.governorate)]);
+  const camp = await prisma.camp.create({ data: { name: b.name, type: b.type, orgId: org.id, regionId: region.id, capacity: b.capacity, areaSqm: 14400, waterPoints: b.waterPoints, latrines: b.latrines, latitude: b.latitude, longitude: b.longitude, boundary: startBoundary(b.latitude, b.longitude), managerName: b.managerName, phone: b.phone } });
+  await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'camp.create', entity: 'camp', entityId: camp.id, data: { name: camp.name } } });
+  res.status(201).json({ id: camp.id });
+});
+
+campsRouter.patch('/:id', allow('camps.manage'), async (req, res) => {
+  const camp = await scopedCamp(req.user!, Number(req.params.id));
+  const { region: rName, governorate: gName, latitude, longitude, ...rest } = campSchema.partial().parse(req.body);
+  if ((latitude === undefined) !== (longitude === undefined)) throw new HttpError(422, 'حدّد خط العرض وخط الطول معًا.');
+  if (rest.name && rest.name !== camp.name && (await prisma.camp.findFirst({ where: { name: rest.name, id: { not: camp.id } } }))) throw new HttpError(409, `يوجد مخيم باسم «${rest.name}».`);
+  let regionId = camp.regionId;
+  if (rName || gName) { const cur = await prisma.region.findUniqueOrThrow({ where: { id: camp.regionId } }); regionId = (await regionOf(rName ?? cur.name, gName ?? cur.governorate)).id; }
+  // Moving the camp: its outline travels with it (same shape, new place); redraw it on the map if it needs adjusting.
+  let moved: { latitude: number; longitude: number; boundary: object } | null = null;
+  if (latitude !== undefined && longitude !== undefined && (latitude !== camp.latitude || longitude !== camp.longitude)) {
+    const dLat = latitude - camp.latitude, dLng = longitude - camp.longitude;
+    const b = camp.boundary as { type: string; coordinates: [number, number][][] };
+    moved = { latitude, longitude, boundary: { type: b.type, coordinates: b.coordinates.map((ring) => ring.map(([lng, lat]) => [lng + dLng, lat + dLat])) } };
+  }
+  await prisma.camp.update({ where: { id: camp.id }, data: { ...rest, regionId, ...(moved ?? {}) } });
+  await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'camp.update', entity: 'camp', entityId: camp.id, data: { fields: Object.keys(req.body ?? {}), ...(moved ? { movedFrom: [camp.latitude, camp.longitude], movedTo: [moved.latitude, moved.longitude] } : {}) } } });
+  res.json({ ok: true });
+});
+
 campsRouter.get('/:id', async (req, res) => {
   const id = Number(req.params.id);
   const camp = await prisma.camp.findFirst({ where: { AND: [campScope(req.user!), { id }] }, include: { org: true, region: true } });
@@ -34,8 +76,8 @@ campsRouter.get('/:id', async (req, res) => {
       SELECT CASE WHEN ${year} - p.birthYear < 5 THEN '0–4' WHEN ${year} - p.birthYear < 12 THEN '5–11' WHEN ${year} - p.birthYear < 18 THEN '12–17'
         WHEN ${year} - p.birthYear < 60 THEN '18–59' ELSE '60+' END band, p.sex, COUNT(*) n
       FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId = ${id} AND h.deletedAt IS NULL GROUP BY band, p.sex`,
-    prisma.$queryRaw<{ disability: bigint; chronic: bigint; pregnant: bigint; orphan: bigint; infants: bigint }[]>`
-      SELECT SUM(p.disability IS NOT NULL) disability, SUM(p.chronic IS NOT NULL) chronic, SUM(p.pregnant) pregnant, SUM(p.orphan) orphan, SUM(${year} - p.birthYear < 2) infants
+    prisma.$queryRaw<{ disability: bigint; chronic: bigint; pregnant: bigint; nursing: bigint; orphan: bigint; infants: bigint }[]>`
+      SELECT SUM(p.disability IS NOT NULL) disability, SUM(p.chronic IS NOT NULL) chronic, SUM(p.pregnant) pregnant, SUM(p.nursing) nursing, SUM(p.orphan) orphan, SUM(${year} - p.birthYear < 2) infants
       FROM Person p JOIN Household h ON h.id = p.householdId WHERE h.campId = ${id} AND h.deletedAt IS NULL`,
     prisma.household.findMany({ where: { campId: id }, orderBy: [{ vulnerability: 'desc' }, { id: 'asc' }], take: 10 }),
     prisma.household.findMany({ where: { campId: id }, select: { id: true, latitude: true, longitude: true, vulnerability: true, code: true, headName: true, size: true } }),
@@ -50,7 +92,7 @@ campsRouter.get('/:id', async (req, res) => {
     },
     sections: sections.map((x) => ({ id: x.id, name: x.name, color: x.color, households: x._count.households, boundary: x.boundary })),
     pyramid: pyramid.map((p) => ({ band: p.band, sex: p.sex, count: Number(p.n) })),
-    needs: { disability: Number(n?.disability ?? 0), chronic: Number(n?.chronic ?? 0), pregnant: Number(n?.pregnant ?? 0), orphan: Number(n?.orphan ?? 0), infants: Number(n?.infants ?? 0) },
+    needs: { disability: Number(n?.disability ?? 0), chronic: Number(n?.chronic ?? 0), pregnant: Number(n?.pregnant ?? 0), nursing: Number(n?.nursing ?? 0), orphan: Number(n?.orphan ?? 0), infants: Number(n?.infants ?? 0) },
     top: top.map((h) => ({ id: h.id, code: h.code, headName: h.headName, size: h.size, vulnerability: h.vulnerability, lastAidAt: h.lastAidAt, shelterUnit: h.shelterUnit, femaleHeaded: h.femaleHeaded })),
     points: points.map((p) => [p.id, +p.latitude.toFixed(6), +p.longitude.toFixed(6), p.vulnerability, p.code, p.headName, p.size]),
     projects: quotas.map((q) => ({ id: q.project.id, name: q.project.name, stage: q.project.stage, quota: q.quota, nominated: q.nominated, accepted: q.accepted, delivered: q.project._count.deliveries, unit: q.project.unit })),
@@ -89,7 +131,9 @@ campsRouter.put('/:id/boundary', allow('camps.geo'), async (req, res) => {
   const area = Math.round(areaSqm(pts));
   const center = [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
   await prisma.camp.update({ where: { id: camp.id }, data: { boundary, areaSqm: area, latitude: center[0]!, longitude: center[1]! } });
-  const outside = (await prisma.household.findMany({ where: { campId: camp.id, residesInCamp: true }, select: { latitude: true, longitude: true } })).filter((h) => !pointInPolygon([h.latitude, h.longitude], boundary)).length;
+  // Tents without a real position are placed inside the new outline; tents standing a little outside it (≤ the tolerance) are normal.
+  await reseatApprox(camp.id);
+  const outside = (await prisma.household.findMany({ where: { campId: camp.id, residesInCamp: true }, select: { latitude: true, longitude: true } })).filter((h) => distanceToPolygonM([h.latitude, h.longitude], boundary) > OUTSIDE_TOLERANCE_M).length;
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'camp.boundary', entity: 'camp', entityId: camp.id, data: { method, points: pts.length, areaSqm: area, before: camp.boundary as object } } });
   res.json({ areaSqm: area, points: pts.length, outside });
 });
@@ -100,6 +144,7 @@ campsRouter.post('/:id/sections', allow('camps.geo'), async (req, res) => {
   if (await prisma.campSection.findUnique({ where: { campId_name: { campId: camp.id, name: s.name } } })) throw new HttpError(409, `القاطع «${s.name}» موجود في هذا المخيم.`);
   const created = await prisma.campSection.create({ data: { campId: camp.id, name: s.name, color: s.color, boundary: s.boundary ?? undefined } });
   const moved = s.boundary ? await reassignSections(camp.id) : null;
+  if (s.boundary) await reseatApprox(camp.id);
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'camp.section.create', entity: 'camp', entityId: camp.id, data: { name: s.name } } });
   res.status(201).json({ id: created.id, ...moved });
 });
@@ -112,6 +157,7 @@ campsRouter.put('/:id/sections/:sid', allow('camps.geo'), async (req, res) => {
   if (s.name && s.name !== sec.name && (await prisma.campSection.findUnique({ where: { campId_name: { campId: camp.id, name: s.name } } }))) throw new HttpError(409, `القاطع «${s.name}» موجود.`);
   await prisma.campSection.update({ where: { id: sec.id }, data: { ...(s.name ? { name: s.name } : {}), ...(s.color ? { color: s.color } : {}), ...(s.boundary !== undefined ? { boundary: s.boundary ?? (null as never) } : {}) } });
   const moved = s.boundary ? await reassignSections(camp.id) : null;
+  if (s.boundary) await reseatApprox(camp.id);
   await prisma.auditLog.create({ data: { userId: req.user!.id, action: 'camp.section.update', entity: 'camp', entityId: camp.id, data: { section: sec.name, boundary: s.boundary !== undefined } } });
   res.json({ ok: true, ...moved });
 });

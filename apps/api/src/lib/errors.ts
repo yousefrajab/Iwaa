@@ -18,6 +18,9 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     return;
   }
   if (err instanceof HttpError) { res.status(err.status).json({ error: err.message }); return; }
+  // A body over the route's size limit (a photo or file that is too big) is the client's mistake, not a server fault.
+  if ((err as { type?: string }).type === 'entity.too.large') { res.status(413).json({ error: 'الملف أكبر من الحجم المسموح.' }); return; }
+  if ((err as { type?: string }).type === 'entity.parse.failed') { res.status(400).json({ error: 'البيانات المرسلة غير صالحة.' }); return; }
   console.error(`${req.method} ${req.originalUrl}`, err);
   res.status(500).json({ error: 'حدث خطأ في الخادم. أعد المحاولة بعد قليل.' });
 };

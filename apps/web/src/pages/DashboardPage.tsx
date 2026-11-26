@@ -113,7 +113,7 @@ export function DashboardPage() {
               ); })}
             </tbody></table></div>
           </Card>
-          <p className="muted" style={{ fontSize: 12, textAlign: 'center', margin: 0 }}>بيانات تجريبية · آخر تحديث {ago(new Date())}</p>
+          <p className="muted" style={{ fontSize: 12, textAlign: 'center', margin: 0 }}>آخر تحديث {ago(new Date())}</p>
         </>
       )}
     </>
