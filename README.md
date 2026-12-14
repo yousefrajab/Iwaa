@@ -94,7 +94,7 @@ The full feature reference (Arabic) is in [`docs/FEATURES.ar.md`](docs/FEATURES.
 
 ## Author
 
-**Yousef R. A. Al Khateeb** · Computer Systems Engineer · Gaza, Palestine
+**Yousef R. A. Alkhatib** · Computer Systems Engineer · Gaza, Palestine
 [GitHub](https://github.com/yousefrajab) · [LinkedIn](https://www.linkedin.com/in/yousef-al-khateeb) · [Portfolio](https://yousefrajab.github.io/portfolio/) · yousefrajab2018@gmail.com
 
 ---
